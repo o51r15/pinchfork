@@ -150,6 +150,7 @@ If you run it behind a reverse proxy, make sure the proxy passes websockets thro
 - **[Discovery](https://github.com/o51r15/pinchfork/wiki/Discovery)**: how channel suggestions work
 - **[YouTube Cookies](https://github.com/o51r15/pinchfork/wiki/YouTube-Cookies)** and **[SABR Bypass and PO Tokens](https://github.com/o51r15/pinchfork/wiki/SABR-Bypass-and-PO-Tokens)**: keeping YouTube downloads working
 - **[FAQ](https://github.com/o51r15/pinchfork/wiki/FAQ)**
+- **[Roadmap](https://github.com/o51r15/pinchfork/wiki/Roadmap)**: what's planned next, and known bugs
 
 The [wiki](https://github.com/o51r15/pinchfork/wiki) has the rest, including notifications, RSS feeds, lifecycle scripts and Prometheus.
 
