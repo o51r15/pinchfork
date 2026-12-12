@@ -1,34 +1,20 @@
 ---
 name: Bug report
-about: Create a report to help us improve
-title: '[Triage] <your title here> '
-labels: triage
-assignees: kieraneglin
+about: Something isn't working
+title: ''
+labels: bug
 ---
 
-**Describe the bug**
-A clear and concise description of what the bug is.
+**What happened**
 
-**To Reproduce**
-Steps to reproduce the behavior:
+**What you expected**
 
-1. Go to '...'
-2. Click on '....'
-3. Scroll down to '....'
-4. See error
-
-**Expected behavior**
-A clear and concise description of what you expected to happen.
-
-**Screenshots**
-If applicable, add screenshots to help explain your problem.
+**How to reproduce it**
 
 **Diagnostic info**
 
-<!-- Go to Config > App Info > Copy Diagnostic Info and paste that here -->
+<!-- System › Status › Copy diagnostic info, and paste it here -->
 
-**Additional context**
+**Logs**
 
-<!-- Go to Config > App Info > Download Logs and attach them, if applicable -->
-
-Add any other context about the problem here.
+<!-- System › Status › Download logs, and attach the file if it's relevant -->

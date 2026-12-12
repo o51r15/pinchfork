@@ -1,7 +1,6 @@
 ---
 name: Other
-about: For everything else
+about: Anything else
 title: ''
 labels: ''
-assignees: kieraneglin
 ---

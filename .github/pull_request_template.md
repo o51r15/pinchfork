@@ -1,17 +1,5 @@
-## What's new?
+## What this changes
 
-N/A
+## How you tested it
 
-## What's changed?
-
-N/A
-
-## What's fixed?
-
-N/A
-
-## Any other comments?
-
-N/A
-
-- [ ] I am the original author of this code and I am giving it freely to the community and Pinchflat project maintainers
+- [ ] I wrote this code, or have the right to contribute it, and it can be released under the project's AGPL-3.0 license
