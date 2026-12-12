@@ -11,6 +11,8 @@ Pinchfork is a PostgreSQL-based fork of [Pinchflat](https://github.com/kieranegl
 [![Latest release](https://img.shields.io/github/v/release/o51r15/pinchfork?color=purple)](https://github.com/o51r15/pinchfork/releases)
 [![License: AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-ee512b.svg)](LICENSE)
 
+![Pinchfork's Sources page: a grid of channel posters with download progress](docs/screenshots/sources.png)
+
 ## What it does
 
 You set up a source for a channel or playlist, with rules for what to download and where to put it. Pinchfork checks it on a schedule with [yt-dlp](https://github.com/yt-dlp/yt-dlp), downloads what's new, and names the files so a media server picks them up, or you can watch them in the app.
@@ -35,6 +37,16 @@ It's built for keeping a library going rather than grabbing one video: it can re
 - Cookies for private playlists and members-only videos, and a bgutil PO token sidecar for YouTube access
 - SponsorBlock, to skip or cut sponsor segments
 - Any yt-dlp option per source, and scripts that run on download events (alpha)
+
+## Screenshots
+
+A source's page, with its downloads grouped by year:
+
+![A channel's page in Pinchfork, showing its banner, download counts and episode list](docs/screenshots/source-page.png)
+
+Adding a source looks the link up before you save it:
+
+![The Add source page, showing a channel found from its link](docs/screenshots/add-source.png)
 
 ## Quick start
 
