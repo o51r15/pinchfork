@@ -172,6 +172,10 @@ The [wiki](https://github.com/o51r15/pinchfork/wiki) has the rest, including not
 - About 1 GB of RAM for the app and Postgres
 - Room for the videos you download
 
+## Related projects
+
+More tools for Plex, Sonarr, Radarr and home servers are on [projects.sickbot.org](https://projects.sickbot.org/).
+
 ## Contributors
 
 [ddacunha](https://github.com/ddacunha) wrote the Oban Lifeline plugin, yt-dlp version management, queue diagnostics and the YouTube API key test. They were opened as pull requests to upstream and are included here with credit.
