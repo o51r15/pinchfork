@@ -12,6 +12,8 @@ defmodule Pinchflat.Backups do
 
   require Logger
 
+  alias Pinchflat.Env
+
   @max_backups 10
 
   # Configurable so tests can point it somewhere temporary
@@ -72,7 +74,7 @@ defmodule Pinchflat.Backups do
 
   @doc """
   Creates a new backup of the Postgres database.
-  Parses DATABASE_URL from the environment, runs pg_dump, gzips the output.
+  Runs pg_dump, gzips the output.
   Enforces retention by deleting oldest backups over the limit.
 
   Returns {:ok, filename} | {:error, reason}
@@ -140,26 +142,9 @@ defmodule Pinchflat.Backups do
   @doc false
   # Also used by Backups.Restore
   def parse_database_url do
-    url = System.get_env("DATABASE_URL", "")
-
-    if url == "" do
-      {:error, "DATABASE_URL is not set"}
-    else
-      # Convert ecto:// to a standard URI for parsing
-      uri = URI.parse(String.replace(url, ~r/^ecto:\/\//, "postgres://"))
-      userinfo = uri.userinfo || ":"
-      [user | rest] = String.split(userinfo, ":")
-      pass = Enum.join(rest, ":")
-
-      {:ok,
-       %{
-         host: uri.host || "localhost",
-         port: uri.port || 5432,
-         user: user,
-         pass: pass,
-         db: String.trim_leading(uri.path || "/pinchflat", "/")
-       }}
-    end
+    {:ok, Env.database()}
+  rescue
+    error in Env.Error -> {:error, error.message}
   end
 
   defp run_pg_dump(%{host: host, port: port, user: user, pass: pass, db: db}) do

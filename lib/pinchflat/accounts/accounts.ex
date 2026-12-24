@@ -88,13 +88,27 @@ defmodule Pinchflat.Accounts do
       |> Ecto.Multi.delete_all(:tokens, UserToken.by_user_and_contexts_query(user, ["session"]))
       |> Repo.transaction()
       |> case do
-        {:ok, %{user: user}} -> {:ok, user}
-        {:error, :user, changeset, _} -> {:error, changeset}
+        {:ok, %{user: user}} ->
+          announce_sign_out(user)
+          {:ok, user}
+
+        {:error, :user, changeset, _} ->
+          {:error, changeset}
       end
     else
       {:error,
        Ecto.Changeset.add_error(%{changeset | action: :update}, :current_password, "That isn't your current password")}
     end
+  end
+
+  @doc """
+  The PubSub topic that says a user was signed out everywhere, so pages that are already open
+  can close too.
+  """
+  def sign_out_topic(%User{id: id}), do: "users:#{id}:signed_out"
+
+  defp announce_sign_out(user) do
+    Phoenix.PubSub.broadcast(Pinchflat.PubSub, sign_out_topic(user), :signed_out)
   end
 
   @doc """

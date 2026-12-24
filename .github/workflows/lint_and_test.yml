@@ -85,3 +85,21 @@ jobs:
 
       - name: Smoke test
         run: tooling/smoke_test.sh pinchfork:smoke
+
+      # An empty box in Unraid's form still passes the variable along, blank
+      - name: Blank settings count as not set
+        run: >
+          tooling/smoke_test.sh pinchfork:smoke
+          -e POOL_SIZE= -e LOG_LEVEL= -e YT_DLP_WORKER_CONCURRENCY= -e YT_DLP_VERSION=
+          -e SECRET_KEY_BASE= -e UMASK= -e TZ= -e PUID= -e PGID= -e BASE_ROUTE_PATH=
+
+      - name: Any database password, and running as another user
+        env:
+          DB_PASSWORD_OVERRIDE: 'p@ss#w/o$r%d'
+          DATABASE_URL_OVERRIDE: ' '
+        run: tooling/smoke_test.sh pinchfork:smoke -e DB_PASSWORD='p@ss#w/o$r%d' -e DB_HOST=database -e PUID=99 -e PGID=100
+
+      - name: Mistakes are explained
+        run: |
+          EXPECT_STOP="has to be a whole number" tooling/smoke_test.sh pinchfork:smoke -e POOL_SIZE=ten
+          EXPECT_STOP="didn't accept the password" DB_PASSWORD_OVERRIDE=other tooling/smoke_test.sh pinchfork:smoke

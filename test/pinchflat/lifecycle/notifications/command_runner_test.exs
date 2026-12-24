@@ -1,6 +1,8 @@
 defmodule Pinchflat.Lifecycle.Notifications.CommandRunnerTest do
   use Pinchflat.DataCase
 
+  import ExUnit.CaptureLog
+
   alias Pinchflat.Lifecycle.Notifications.CommandRunner, as: Runner
 
   @original_executable Application.compile_env(:pinchflat, :apprise_executable)
@@ -42,6 +44,25 @@ defmodule Pinchflat.Lifecycle.Notifications.CommandRunnerTest do
       assert {:error, :no_servers} = Runner.run(nil, [])
       assert {:error, :no_servers} = Runner.run("", [])
       assert {:error, :no_servers} = Runner.run([], [])
+    end
+  end
+
+  describe "run/2 when testing the log" do
+    test "keeps addresses out of it, also when Apprise repeats one" do
+      # Tests only log critical messages, so let this one through
+      Logger.configure(level: :info)
+      on_exit(fn -> Logger.configure(level: :critical) end)
+
+      log =
+        capture_log(fn ->
+          assert {:ok, output} = Runner.run("discord://webhook/secret-token ntfys://user:pass@host/topic", title: "Hi")
+          # The runner still gets the whole thing
+          assert output =~ "secret-token"
+        end)
+
+      assert log =~ "called with: --verbose --title Hi (1 hidden)"
+      refute log =~ "secret-token"
+      refute log =~ "user:pass"
     end
   end
 

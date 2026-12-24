@@ -18,6 +18,7 @@ defmodule Pinchflat.Utils.CliUtils do
   Custom options:
     - logging_arg_override: if set, the passed value will be logged in place of
       the actual arguments passed to the command
+    - hide_in_log: a list of texts to replace with "(hidden)" in the output that's logged
 
   Returns {binary(), integer()}
   """
@@ -30,7 +31,7 @@ defmodule Pinchflat.Utils.CliUtils do
     Logger.info("[command_wrapper]: #{command} called with: #{logging_arg_override}")
 
     {output, status} = System.cmd(wrapper_command, actual_command, command_opts)
-    log_cmd_result(command, logging_arg_override, status, output)
+    log_cmd_result(command, logging_arg_override, status, hide(output, Keyword.get(opts, :hide_in_log, [])))
 
     {output, status}
   end
@@ -74,6 +75,10 @@ defmodule Pinchflat.Utils.CliUtils do
 
   defp parse_option(arg, acc) when is_binary(arg) do
     acc ++ [arg]
+  end
+
+  defp hide(output, texts) do
+    Enum.reduce(texts, output, &String.replace(&2, &1, "(hidden)"))
   end
 
   defp log_cmd_result(command, logging_arg_override, status, output) do

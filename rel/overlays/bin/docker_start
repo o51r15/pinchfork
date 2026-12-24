@@ -1,15 +1,44 @@
 #!/bin/sh
-/app/bin/check_file_permissions
 
-if [ $? -ne 0 ]; then
-  echo "Filesystem error. Exiting."
+stop() {
+  line="=============================================================================="
+  printf '\n%s\nPinchfork can'"'"'t start.\n\n%s\n%s\n\n' "$line" "$1" "$line" >&2
   exit 1
+}
+
+# PUID and PGID say which user on the host should own the files. Started as root (the default),
+# hand the folders over to that user and carry on as them.
+if [ "$(id -u)" = "0" ] && [ -n "${PUID}${PGID}" ]; then
+  uid="${PUID:-0}"
+  gid="${PGID:-$uid}"
+
+  case "${uid}${gid}" in
+    *[!0-9]*) stop "PUID and PGID have to be numbers, like 99 and 100. They are \"${PUID}\" and \"${PGID}\"." ;;
+  esac
+
+  if [ "$uid" != "0" ]; then
+    # Only when the owner changes: going through a big library takes a while.
+    if [ "$(stat -c %u:%g /config)" != "$uid:$gid" ]; then
+      echo "Giving Pinchfork's folders to user $uid, group $gid. This happens once."
+      chown -R "$uid:$gid" /config /backups 2>/dev/null
+      # New videos have to fit into the existing folders. The videos themselves keep their owner.
+      find /downloads -type d -exec chown "$uid:$gid" {} + 2>/dev/null
+      [ -d /downloads-staging ] && chown -R "$uid:$gid" /downloads-staging 2>/dev/null
+    fi
+
+    HOME=/tmp exec setpriv --reuid "$uid" --regid "$gid" --clear-groups "$0" "$@"
+  fi
 fi
 
-echo "Setting umask to ${UMASK}"
-umask ${UMASK}
+# These explain what's wrong themselves
+/app/bin/check_file_permissions || exit 1
 
-/app/bin/migrate
+case "${UMASK:=022}" in
+  *[!0-7]*) stop "UMASK is set to \"${UMASK}\", but it has to be a number like 022 or 000." ;;
+esac
+umask "$UMASK"
+
+/app/bin/migrate || exit 1
 
 cd -P -- "$(dirname -- "$0")"
 PHX_SERVER=true exec ./pinchflat start

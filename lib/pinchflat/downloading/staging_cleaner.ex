@@ -30,7 +30,7 @@ defmodule Pinchflat.Downloading.StagingCleaner do
   True when local temp staging is enabled via the `LOCALTEMP` env var.
   """
   def enabled? do
-    System.get_env("LOCALTEMP") == "true"
+    Pinchflat.Env.on?("LOCALTEMP")
   end
 
   @doc """

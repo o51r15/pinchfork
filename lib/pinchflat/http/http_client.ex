@@ -31,7 +31,8 @@ defmodule Pinchflat.HTTP.HTTPClient do
         {:error, "HTTP request failed with status code #{status_code}: #{reason_phrase}"}
 
       {:error, reason} ->
-        {:error, "HTTP request failed: #{reason}"}
+        # Not always text: a network problem comes as a tuple, like {:failed_connect, ...}
+        {:error, "HTTP request failed: #{inspect(reason)}"}
     end
   end
 

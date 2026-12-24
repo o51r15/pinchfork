@@ -56,7 +56,7 @@ defmodule Pinchflat.Application do
   # This has to be here (rather than runtime.exs) since the `tzdata` application
   # has to be started before we can check the timezone
   defp check_and_update_timezone do
-    attempted_timezone = System.get_env("TIMEZONE") || System.get_env("TZ") || "UTC"
+    attempted_timezone = Pinchflat.Env.get("TIMEZONE") || Pinchflat.Env.get("TZ") || "UTC"
 
     valid_timezone =
       if Tzdata.zone_exists?(attempted_timezone) do

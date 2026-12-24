@@ -345,7 +345,7 @@ defmodule Pinchflat.Downloading.DownloadOptionBuilder do
   #
   # Gated on LOCALTEMP=true. When absent, options pass through completely unchanged (true no-op).
   defp apply_local_staging(options, media_item) do
-    if System.get_env("LOCALTEMP") == "true" do
+    if Pinchflat.Env.on?("LOCALTEMP") do
       base = base_directory()
       temp_dir = StagingPaths.staging_dir_for(media_item)
 

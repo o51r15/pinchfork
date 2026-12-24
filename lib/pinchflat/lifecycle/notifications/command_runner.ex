@@ -28,7 +28,15 @@ defmodule Pinchflat.Lifecycle.Notifications.CommandRunner do
     default_opts = [:verbose]
     parsed_opts = CliUtils.parse_options(default_opts ++ command_opts)
 
-    {output, exit_code} = CliUtils.wrap_cmd(backend_executable(), parsed_opts ++ endpoints)
+    # The addresses contain passwords and tokens, so they stay out of the log. That includes
+    # Apprise's own output, which repeats an address it can't use.
+    logged_as = Enum.join(parsed_opts, " ") <> " (#{length(endpoints)} hidden)"
+
+    {output, exit_code} =
+      CliUtils.wrap_cmd(backend_executable(), parsed_opts ++ endpoints, [],
+        logging_arg_override: logged_as,
+        hide_in_log: Enum.flat_map(endpoints, &String.split/1)
+      )
 
     case exit_code do
       0 -> {:ok, String.trim(output)}

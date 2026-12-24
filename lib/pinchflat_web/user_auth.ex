@@ -115,10 +115,25 @@ defmodule PinchflatWeb.UserAuth do
   def on_mount(:ensure_authenticated, _params, session, socket) do
     socket = mount_current_user(socket, session)
 
-    if socket.assigns.current_user do
-      {:cont, socket}
+    if user = socket.assigns.current_user do
+      {:cont, close_when_signed_out(socket, user)}
     else
       {:halt, Phoenix.LiveView.redirect(socket, to: ~p"/login")}
+    end
+  end
+
+  # Changing the password signs out every browser. Without this, a page that was already open
+  # elsewhere kept working until it was reloaded.
+  defp close_when_signed_out(socket, user) do
+    if Phoenix.LiveView.connected?(socket) do
+      Phoenix.PubSub.subscribe(Pinchflat.PubSub, Accounts.sign_out_topic(user))
+
+      Phoenix.LiveView.attach_hook(socket, :signed_out, :handle_info, fn
+        :signed_out, socket -> {:halt, Phoenix.LiveView.redirect(socket, to: ~p"/login")}
+        _other, socket -> {:cont, socket}
+      end)
+    else
+      socket
     end
   end
 

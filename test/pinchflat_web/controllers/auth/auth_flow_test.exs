@@ -122,6 +122,20 @@ defmodule PinchflatWeb.Auth.AuthFlowTest do
       refute get_session(conn, :user_token)
     end
 
+    test "ten wrong passwords lock that address out, also behind a reverse proxy", %{conn: conn} do
+      try_from = fn address, password ->
+        conn
+        |> put_req_header("x-forwarded-for", "9.9.9.9, #{address}")
+        |> post(~p"/login", %{"user" => %{"username" => "michael", "password" => password}})
+      end
+
+      for _ <- 1..10, do: assert(html_response(try_from.("203.0.113.7", "wrong"), 401))
+
+      assert html_response(try_from.("203.0.113.7", valid_password()), 429) =~ "Too many failed attempts"
+      # Someone else behind the same proxy isn't affected
+      assert redirected_to(try_from.("203.0.113.8", valid_password()))
+    end
+
     test "the sign-in page renders", %{conn: conn} do
       html = conn |> get(~p"/login") |> html_response(200)
 
@@ -160,5 +174,17 @@ defmodule PinchflatWeb.Auth.AuthFlowTest do
       user_fixture()
       assert {:error, {:redirect, %{to: "/login"}}} = live(conn, ~p"/sources")
     end
+  end
+
+  test "changing the password closes pages that are open elsewhere", %{conn: conn, user: user} do
+    {:ok, view, _html} = live(conn, ~p"/sources")
+
+    {:ok, _} =
+      Accounts.update_user_password(user, valid_password(), %{
+        password: "another long password",
+        password_confirmation: "another long password"
+      })
+
+    assert_redirect(view, ~p"/login")
   end
 end

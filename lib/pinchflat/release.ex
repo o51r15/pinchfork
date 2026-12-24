@@ -7,10 +7,13 @@ defmodule Pinchflat.Release do
 
   require Logger
 
+  alias Pinchflat.Env
   alias Pinchflat.Utils.FilesystemUtils
 
   def migrate do
     load_app()
+    hide_old_addresses_in_logs()
+    wait_for_database()
 
     for repo <- repos() do
       {:ok, _, _} = Ecto.Migrator.with_repo(repo, &Ecto.Migrator.run(&1, :up, all: true))
@@ -75,14 +78,97 @@ defmodule Pinchflat.Release do
           Logger.info("Permissions OK")
 
         {:error, :eacces} ->
-          Logger.error(permission_denied_screed(dir))
-          raise "Permission denied"
+          Env.stop(permission_denied_message(dir))
 
-        err ->
-          Logger.error("Permissions check failed: #{inspect(err)}")
-          raise "Unknown error"
+        {:error, :enospc} ->
+          Env.stop("The disk with the folder #{dir} is full. Free up some space and start Pinchfork again.")
+
+        {:error, :erofs} ->
+          Env.stop("The folder connected to #{dir} is read-only. Allow writing to it in your Docker settings.")
+
+        {:error, reason} ->
+          Env.stop("Pinchfork can't write to the folder #{dir} (#{:file.format_error(reason)}).")
       end
     end)
+  end
+
+  # The database container can take a while to start, longer on a slow disk, so give it time. A
+  # wrong password won't fix itself: say so, instead of restarting over and over with an error
+  # that only makes sense to a programmer.
+  defp wait_for_database(attempts_left \\ 30) do
+    case database_problem() do
+      nil ->
+        :ok
+
+      {:wait, message} when attempts_left > 0 ->
+        if attempts_left == 30, do: IO.puts("Waiting for the database to be ready…")
+        _ = message
+        Process.sleep(2_000)
+        wait_for_database(attempts_left - 1)
+
+      {_, message} ->
+        Env.stop(message)
+    end
+  end
+
+  defp database_problem do
+    config = Application.fetch_env!(@app, Pinchflat.Repo)
+    %{host: host, port: port, user: user, db: db} = Env.database()
+
+    case connect(config) do
+      :up ->
+        nil
+
+      {:error, %{postgres: %{code: code}}} when code in [:invalid_password, :invalid_authorization_specification] ->
+        {:stop,
+         "The database didn't accept the password for the user \"#{user}\".\n\n" <>
+           "The password Pinchfork uses (DB_PASSWORD, or the one inside DATABASE_URL) has to be the same as\n" <>
+           "POSTGRES_PASSWORD on the database container.\n\n" <>
+           "Changed it after the first start? The database keeps the password it was created with, so put\n" <>
+           "the old one back in both places."}
+
+      :down ->
+        {:stop, "The database server at #{host} works, but it has no database called \"#{db}\". Check DB_NAME."}
+
+      error ->
+        if inspect(error) =~ "nxdomain" do
+          {:wait,
+           "There's no database server called \"#{host}\".\n\n" <>
+             "Check that the database container is running, that it's on the same Docker network as\n" <>
+             "Pinchfork, and that DB_HOST (or DATABASE_URL) has its name."}
+        else
+          {:wait,
+           "The database at #{host}:#{port} isn't answering.\n\n" <>
+             "Check that the database container is running, and look in its log for the reason if it isn't."}
+        end
+    end
+  end
+
+  # Quietly: the driver logs every failed try, which would bury the explanation
+  defp connect(config) do
+    level = Logger.level()
+    Logger.configure(level: :none)
+
+    {:ok, _} = Application.ensure_all_started(:postgrex)
+    {:ok, _} = Application.ensure_all_started(:ecto_sql)
+
+    config
+    |> Keyword.merge(Ecto.Repo.Supervisor.parse_url(config[:url]))
+    |> then(&Ecto.Adapters.Postgres.storage_status(Keyword.put(&1, :maintenance_database, &1[:database])))
+  after
+    Logger.configure(level: Application.get_env(:logger, :level, :info))
+  end
+
+  # Notification addresses used to be written to the log, passwords and tokens included
+  defp hide_old_addresses_in_logs do
+    log_path = Application.get_env(@app, :log_path)
+
+    for path <- Path.wildcard("#{log_path}*") do
+      with {:ok, contents} <- File.read(path),
+           true <- contents =~ ~r{/apprise called with:[^\n]*://} do
+        File.write(path, Regex.replace(~r{(/apprise called with:)[^\n]*://[^\n]*}, contents, "\\1 (address hidden)"))
+      end
+    end
   end
 
   defp repos do
@@ -93,30 +179,19 @@ defmodule Pinchflat.Release do
     Application.load(@app)
   end
 
-  defp permission_denied_screed(dir) do
+  defp permission_denied_message(dir) do
+    {user, _} = System.cmd("id", ["-u"])
+    {group, _} = System.cmd("id", ["-g"])
+
     """
-    The directory "#{dir}" is not writeable by the Docker container.
+    It isn't allowed to write to the folder connected to #{dir}.
 
-    Please ensure that the directory exists and is writeable by the Docker
-    container. All setups are different, but you may be able to run something
-    like this on the *host*:
+    Pinchfork runs as user #{String.trim(user)}, group #{String.trim(group)}. Either give that user the folder, on the
+    computer that runs Docker:
 
-      chown nobody -R <host path that maps to #{dir}>
-      chmod 755 -R <host path that maps to #{dir}>
+        sudo chown -R #{String.trim(user)}:#{String.trim(group)} /the/folder/you/connected/to#{dir}
 
-    Swapping in your real host path. Then, you should set the user running
-    this container by editing your `docker run` command like so:
-
-        docker run --user 99:100 <rest of the command>
-
-    Or adding `user: '99:100'` to the Pinchflat service of your Docker Compose
-    file. Again, there are many ways to do this depending on your setup and
-    this is just one example. See issue #106 in the Pinchflat Github for more.
-
-    No matter the case, this _is_ a permissions error and allowing the container
-    to write to the directory is the only way to fix it. It is not recommended
-    to run the container as `root` because files created by Pinchflat may not
-    be accessible to other apps that want to modify them.
+    or set PUID and PGID to the user and group that already own the folder.\
     """
   end
 end

@@ -186,7 +186,7 @@ defmodule PinchflatWeb.System.SystemController do
     render(conn, :updates,
       current_version: Application.spec(:pinchflat)[:vsn] |> to_string(),
       yt_dlp_version: yt_dlp_version,
-      yt_dlp_policy: System.get_env("YT_DLP_VERSION", "stable"),
+      yt_dlp_policy: Pinchflat.Env.get("YT_DLP_VERSION", "stable"),
       last_backup: List.first(Backups.list_backups()),
       page_title: "Updates"
     )

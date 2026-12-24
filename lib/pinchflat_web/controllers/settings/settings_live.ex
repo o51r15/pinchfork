@@ -10,6 +10,7 @@ defmodule PinchflatWeb.Settings.SettingsLive do
 
   import Ecto.Query, only: [from: 2]
 
+  alias Pinchflat.Env
   alias Pinchflat.Repo
   alias Pinchflat.Accounts
   alias Pinchflat.Settings
@@ -567,12 +568,12 @@ defmodule PinchflatWeb.Settings.SettingsLive do
         env="YT_DLP_WORKER_CONCURRENCY"
         help="Per queue. Lower it if YouTube blocks you, raise it on a fast connection."
       >
-        <span class="tabular text-sm text-fg">{System.get_env("YT_DLP_WORKER_CONCURRENCY") || "2"}</span>
+        <span class="tabular text-sm text-fg">{Env.get("YT_DLP_WORKER_CONCURRENCY", "2")}</span>
       </.settings_row>
       <.settings_row label="yt-dlp" env="YT_DLP_VERSION" help="Updated automatically every day from the chosen channel.">
         <div class="flex flex-wrap items-center gap-3 text-sm">
           <span class="font-mono text-fg">{@setting.yt_dlp_version || "unknown"}</span>
-          <span class="text-muted">channel: {System.get_env("YT_DLP_VERSION") || "stable"}</span>
+          <span class="text-muted">channel: {Env.get("YT_DLP_VERSION", "stable")}</span>
           <.link href={~p"/system/updates"} class="font-medium text-accent hover:underline">Updates</.link>
         </div>
       </.settings_row>
@@ -895,7 +896,7 @@ defmodule PinchflatWeb.Settings.SettingsLive do
         env="BASE_ROUTE_PATH"
         help="Only needed when Pinchfork sits under a sub-path of a reverse proxy."
       >
-        <span class="font-mono text-sm text-fg">{System.get_env("BASE_ROUTE_PATH") || "/"}</span>
+        <span class="font-mono text-sm text-fg">{Env.get("BASE_ROUTE_PATH", "/")}</span>
       </.settings_row>
     </.card>
 
@@ -1319,13 +1320,12 @@ defmodule PinchflatWeb.Settings.SettingsLive do
     end
   end
 
-  # LOCALTEMP is only on when exactly "true" (see StagingCleaner); the rest are on when set at all
-  defp env_on?("LOCALTEMP"), do: System.get_env("LOCALTEMP") == "true"
-  defp env_on?(name), do: System.get_env(name, "") != ""
+  defp env_on?(name) when name in ["LOCALTEMP", "EXPOSE_FEED_ENDPOINTS"], do: Env.on?(name)
+  defp env_on?(name), do: Env.get(name) != nil
 
   defp env_rows do
     Enum.map(@env_vars, fn {name, label, default} ->
-      value = System.get_env(name)
+      value = Env.get(name)
 
       shown =
         cond do

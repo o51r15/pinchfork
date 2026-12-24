@@ -5,6 +5,10 @@
 #
 #   tooling/smoke_test.sh pinchfork:test
 #   tooling/smoke_test.sh pinchfork:test -e POOL_SIZE= -e LOG_LEVEL=
+#
+# With EXPECT_STOP set, the app is supposed to refuse to start and say so in those words:
+#
+#   EXPECT_STOP="has to be a whole number" tooling/smoke_test.sh pinchfork:test -e POOL_SIZE=ten
 set -euo pipefail
 
 IMAGE="${1:?usage: tooling/smoke_test.sh IMAGE [docker run options]}"
@@ -34,7 +38,7 @@ wait_healthy() {
 }
 
 docker network create "$ID" >/dev/null
-docker run -d --name "$ID-db" --network "$ID" \
+docker run -d --name "$ID-db" --network "$ID" --network-alias database \
   -e POSTGRES_USER=pinchflat -e POSTGRES_PASSWORD="${DB_PASSWORD_OVERRIDE:-smoke}" -e POSTGRES_DB=pinchflat \
   postgres:16-alpine >/dev/null
 for _ in $(seq 1 30); do
@@ -43,6 +47,16 @@ for _ in $(seq 1 30); do
 done
 
 docker run -d --name "$ID" --network "$ID" -e DATABASE_URL="$DB_URL" "$@" "$IMAGE" >/dev/null
+
+if [ -n "${EXPECT_STOP:-}" ]; then
+  code="$(timeout 120 docker wait "$ID")" || { echo "It kept running"; exit 1; }
+  [ "$code" -ne 0 ]
+  output="$(docker logs "$ID" 2>&1)"
+  grep -qF "Pinchfork can't start." <<<"$output" && grep -qF "$EXPECT_STOP" <<<"$output"
+  echo "ok: refuses to start and says \"$EXPECT_STOP\""
+  exit 0
+fi
+
 wait_healthy
 echo "ok: starts and answers"
 

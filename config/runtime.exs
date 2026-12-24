@@ -1,5 +1,6 @@
 import Config
-require Logger
+
+alias Pinchflat.Env
 
 # config/runtime.exs is executed for all environments, including
 # during releases. It is executed after compilation and before the
@@ -22,12 +23,12 @@ if System.get_env("PHX_SERVER") do
 end
 
 config :pinchflat,
-  basic_auth_username: System.get_env("BASIC_AUTH_USERNAME"),
-  basic_auth_password: System.get_env("BASIC_AUTH_PASSWORD")
+  basic_auth_username: Env.get("BASIC_AUTH_USERNAME"),
+  basic_auth_password: Env.get("BASIC_AUTH_PASSWORD")
 
 # Some users may want to increase the number of workers that use yt-dlp to improve speeds
 # Others may want to decrease the number of these workers to lessen the chance of an IP ban
-{yt_dlp_worker_count, _} = Integer.parse(System.get_env("YT_DLP_WORKER_CONCURRENCY", "2"))
+yt_dlp_worker_count = Env.explain_errors(fn -> Env.positive_integer("YT_DLP_WORKER_CONCURRENCY", 2) end)
 
 # Controls yt-dlp update behavior. Supported values:
 #   - "stable" (default) - updates to latest stable release daily
@@ -35,7 +36,7 @@ config :pinchflat,
 #   - "master" - updates to latest master build daily
 #   - "pinned" or "none" - disables automatic updates entirely
 #   - A specific version like "2025.12.08" - pins to that exact version
-yt_dlp_version_channel = System.get_env("YT_DLP_VERSION", "stable")
+yt_dlp_version_channel = Env.get("YT_DLP_VERSION", "stable")
 
 config :pinchflat,
   yt_dlp_version_channel: yt_dlp_version_channel
@@ -74,29 +75,22 @@ config :pinchflat, Oban,
 
 if config_env() == :prod do
   # Various paths. These ones shouldn't be tweaked if running in Docker
-  media_path = System.get_env("MEDIA_PATH", "/downloads")
-  config_path = System.get_env("CONFIG_PATH", "/config")
-  log_path = System.get_env("LOG_PATH", Path.join([config_path, "logs", "pinchflat.log"]))
-  metadata_path = System.get_env("METADATA_PATH", Path.join([config_path, "metadata"]))
-  extras_path = System.get_env("EXTRAS_PATH", Path.join([config_path, "extras"]))
-  tmpfile_path = System.get_env("TMPFILE_PATH", Path.join([System.tmp_dir!(), "pinchflat", "data"]))
+  media_path = Env.get("MEDIA_PATH", "/downloads")
+  config_path = Env.get("CONFIG_PATH", "/config")
+  log_path = Env.get("LOG_PATH", Path.join([config_path, "logs", "pinchflat.log"]))
+  metadata_path = Env.get("METADATA_PATH", Path.join([config_path, "metadata"]))
+  extras_path = Env.get("EXTRAS_PATH", Path.join([config_path, "extras"]))
+  tmpfile_path = Env.get("TMPFILE_PATH", Path.join([System.tmp_dir!(), "pinchflat", "data"]))
   # This one can be changed if you want
-  tz_data_path = System.get_env("TZ_DATA_PATH", Path.join([extras_path, "elixir_tz_data"]))
+  tz_data_path = Env.get("TZ_DATA_PATH", Path.join([extras_path, "elixir_tz_data"]))
   # For running PF as a podcast host on self-hosted environments
-  expose_feed_endpoints = String.length(System.get_env("EXPOSE_FEED_ENDPOINTS", "")) > 0
+  expose_feed_endpoints = Env.on?("EXPOSE_FEED_ENDPOINTS")
   # For running PF in a subdirectory via a reverse proxy
-  base_route_path = System.get_env("BASE_ROUTE_PATH", "/")
-  enable_ipv6 = String.length(System.get_env("ENABLE_IPV6", "")) > 0
-  enable_prometheus = String.length(System.get_env("ENABLE_PROMETHEUS", "")) > 0
+  base_route_path = Env.get("BASE_ROUTE_PATH", "/")
+  enable_ipv6 = Env.on?("ENABLE_IPV6")
+  enable_prometheus = Env.on?("ENABLE_PROMETHEUS")
 
-  database_url =
-    System.get_env("DATABASE_URL") ||
-      raise """
-      environment variable DATABASE_URL is missing.
-      For example: ecto://postgres:postgres@localhost/pinchflat
-      """
-
-  config :logger, level: String.to_existing_atom(System.get_env("LOG_LEVEL", "info"))
+  config :logger, level: Env.explain_errors(&Env.log_level/0)
 
   config :pinchflat,
     yt_dlp_executable: System.find_executable("yt-dlp"),
@@ -115,33 +109,19 @@ if config_env() == :prod do
   config :tzdata, :data_dir, tz_data_path
 
   config :pinchflat, Pinchflat.Repo,
-    url: database_url,
-    pool_size: String.to_integer(System.get_env("POOL_SIZE", "10")),
+    url: Env.explain_errors(&Env.database_url/0),
+    pool_size: Env.explain_errors(fn -> Env.positive_integer("POOL_SIZE", 10) end),
     socket_options: if(enable_ipv6, do: [:inet6], else: [])
 
   config :pinchflat, Pinchflat.PromEx, disabled: !enable_prometheus
 
-  secret_key_base =
-    if System.get_env("SECRET_KEY_BASE") do
-      System.get_env("SECRET_KEY_BASE")
-    else
-      if System.get_env("RUN_CONTEXT") == "selfhosted" do
-        "ZkuQMStdmUzBv+gO3m3XZrtQW76e+AX3QIgTLajw3b/HkTLMEx+DOXr2WZsSS+n8"
-      else
-        raise """
-        environment variable SECRET_KEY_BASE is missing.
-        You can generate one by calling: mix phx.gen.secret
-        """
-      end
-    end
-
   config :pinchflat, PinchflatWeb.Endpoint,
     http: [
       ip: if(enable_ipv6, do: {0, 0, 0, 0, 0, 0, 0, 0}, else: {0, 0, 0, 0}),
-      port: String.to_integer(System.get_env("PORT") || "4000")
+      port: Env.explain_errors(fn -> Env.positive_integer("PORT", 4000) end)
     ],
     url: [path: base_route_path],
-    secret_key_base: secret_key_base
+    secret_key_base: Env.secret_key_base(config_path)
 
   config :pinchflat, :logger, [
     {:handler, :file_log, :logger_std_h,
