@@ -180,8 +180,12 @@
       </.link>
     </p>
     <div :if={@media_item.last_error} class="mt-2">
-      <p class="text-xs font-medium text-muted">Last error</p>
-      <p class="mt-0.5 break-words font-mono text-xs text-fg">{@media_item.last_error}</p>
+      <p class="text-xs font-medium text-muted">What went wrong last time</p>
+      <p class="mt-0.5 text-fg">{Pinchflat.YtDlp.ErrorText.explain(@media_item.last_error)}</p>
+      <details class="mt-1.5 text-xs text-muted">
+        <summary class="cursor-pointer select-none hover:text-fg">Show details</summary>
+        <p class="mt-1 break-words font-mono">{@media_item.last_error}</p>
+      </details>
     </div>
   </div>
 </section>

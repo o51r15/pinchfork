@@ -40,7 +40,7 @@ defmodule PinchflatWeb.SourceControllerTest do
 
       assert html =~ "1 Short, 2 livestreams"
       assert html =~ "TV Shows profile"
-      assert html =~ "1 before the cutoff date"
+      assert html =~ "1 before the start date"
       assert html =~ "source settings"
     end
 
@@ -48,7 +48,7 @@ defmodule PinchflatWeb.SourceControllerTest do
       source = source_fixture()
       html = conn |> get(~p"/sources/#{source}") |> html_response(200)
 
-      assert html =~ "Left out by download rules"
+      assert html =~ "Left out by your settings"
     end
   end
 

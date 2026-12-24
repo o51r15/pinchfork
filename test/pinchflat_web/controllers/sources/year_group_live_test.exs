@@ -1,23 +1,28 @@
 defmodule PinchflatWeb.Sources.YearGroupLiveTest do
   use PinchflatWeb.ConnCase
 
+  import Ecto.Query
   import Phoenix.LiveViewTest
+  import Pinchflat.ProfilesFixtures
   import Pinchflat.MediaFixtures
   import Pinchflat.SourcesFixtures
 
   alias Pinchflat.Repo
+  alias Pinchflat.Downloading.Progress
+  alias Pinchflat.Downloading.MediaDownloadWorker
+  alias Pinchflat.SlowIndexing.SlowIndexingHelpers
   alias PinchflatWeb.Sources.YearGroupLive
 
   defp open(conn, source), do: live_isolated(conn, YearGroupLive, session: %{"source_id" => source.id})
 
-  test "a year with one video says 1 episode, not 1 episodes", %{conn: conn} do
+  test "a year with one video says 1 video, not 1 videos", %{conn: conn} do
     source = source_fixture()
     media_item_fixture(source_id: source.id, uploaded_at: ~U[2024-05-01 00:00:00Z])
 
     {:ok, _view, html} = open(conn, source)
 
-    assert html =~ ~r/>\s*1\s*<\/span>\s*episode\s*</
-    refute html =~ "episodes"
+    assert html =~ ~r/>\s*1\s*<\/span>\s*video\s*</
+    refute html =~ ~r/>\s*1\s*<\/span>\s*videos/
   end
 
   test "counts and the page size are labelled", %{conn: conn} do
@@ -32,16 +37,89 @@ defmodule PinchflatWeb.Sources.YearGroupLiveTest do
 
     {:ok, view, html} = open(conn, source)
 
-    assert html =~ "episodes"
+    assert html =~ "videos"
     assert html =~ "downloaded"
     # The newest year is open, so its page-size picker shows, with a label
     assert has_element?(view, ~s(label[for="page-size-2024"]), "Show")
     assert has_element?(view, "#page-size-2024 option[value=\"all\"]")
   end
 
-  test "an empty source explains itself", %{conn: conn} do
-    {:ok, _view, html} = open(conn, source_fixture())
-    assert html =~ "No videos yet"
+  describe "with nothing to list" do
+    test "says it hasn't looked yet", %{conn: conn} do
+      {:ok, _view, html} = open(conn, source_fixture())
+      assert html =~ "No videos yet"
+    end
+
+    test "says it's looking, and lists the first video as soon as it's there", %{conn: conn} do
+      source = source_fixture()
+
+      Oban.Testing.with_testing_mode(:manual, fn ->
+        SlowIndexingHelpers.kickoff_indexing_task(source, %{force: true})
+      end)
+
+      {:ok, view, html} = open(conn, source)
+      assert html =~ "Looking for videos"
+
+      item = media_item_fixture(source_id: source.id)
+      send(view.pid, :refresh)
+
+      assert render(view) =~ item.title
+    end
+
+    test "says why everything was skipped and can show it", %{conn: conn} do
+      profile = media_profile_fixture(shorts_behaviour: :exclude)
+      source = source_fixture(media_profile_id: profile.id)
+      item = media_item_fixture(source_id: source.id, media_filepath: nil, short_form_content: true)
+
+      {:ok, view, html} = open(conn, source)
+      assert html =~ "Found 1 video, but your settings skip it"
+      assert html =~ "1 Short"
+
+      assert view |> element("#toggle-excluded") |> render_click() =~ item.title
+    end
+
+    test "says what was looked for when nothing was found", %{conn: conn} do
+      profile = media_profile_fixture(shorts_behaviour: :exclude, livestream_behaviour: :include)
+
+      source =
+        source_fixture(
+          collection_type: :channel,
+          media_profile_id: profile.id,
+          last_indexed_at: now(),
+          download_cutoff_date: ~D[2026-01-05]
+        )
+
+      {:ok, _view, html} = open(conn, source)
+      assert html =~ "nothing from 5 January 2026 or later"
+      assert html =~ "Shorts aren&#39;t looked at"
+    end
+  end
+
+  test "shows how far a download is", %{conn: conn} do
+    source = source_fixture()
+
+    item =
+      media_item_fixture(
+        source_id: source.id,
+        media_filepath: nil,
+        short_form_content: false,
+        livestream: false,
+        uploaded_at: now()
+      )
+
+    {:ok, task} =
+      Oban.Testing.with_testing_mode(:manual, fn -> MediaDownloadWorker.kickoff_with_task(item, %{}) end)
+
+    {:ok, view, html} = open(conn, source)
+    assert html =~ "Waiting"
+
+    Repo.update_all(from(j in Oban.Job, where: j.id == ^task.job_id), set: [state: "executing"])
+    send(view.pid, :refresh)
+    assert render(view) =~ "Downloading · starting"
+
+    Progress.update(item.id, 42.4)
+    assert render(view) =~ "Downloading · 42%"
+    Progress.clear(item.id)
   end
 
   test "the eye button turns a video off", %{conn: conn} do

@@ -6,6 +6,8 @@ defmodule Pinchflat.YtDlp.ErrorText do
 
   # First match wins, so the specific ones come before the general ones
   @explanations [
+    {~r/isn't suitable for download yet/i, "It's live right now, or YouTube is still processing it."},
+    {~r/couldn't be saved to the library/i, "It was downloaded, but Pinchfork couldn't add it to the library."},
     {~r/premieres in|live event will begin|premiere will begin/i, "It hasn't been released yet."},
     {~r/confirm you.{1,3}re not a bot|HTTP Error 429|too many requests|rate.?limit/i,
      "YouTube is refusing requests from your internet address for now. Wait a few hours. If it keeps happening, raise " <>

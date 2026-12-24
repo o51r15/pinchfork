@@ -16,6 +16,7 @@ defmodule Pinchflat.Downloading.MediaDownloader do
   alias Pinchflat.Metadata.MetadataParser
   alias Pinchflat.Metadata.MetadataFileHelpers
   alias Pinchflat.Utils.FilesystemUtils
+  alias Pinchflat.Downloading.Progress
   alias Pinchflat.Downloading.DownloadOptionBuilder
   alias Pinchflat.Sources.Source
 
@@ -82,11 +83,13 @@ defmodule Pinchflat.Downloading.MediaDownloader do
   #   logic is handled transparently as far as the caller is concerned
   defp attempt_download_and_update_for_media_item(media_item, override_opts) do
     output_filepath = FilesystemUtils.generate_metadata_tmpfile(:json)
+    Progress.clear(media_item.id)
 
     try do
       attempt_download_and_update_for_media_item(media_item, override_opts, output_filepath)
     after
       File.rm(output_filepath)
+      Progress.clear(media_item.id)
     end
   end
 
@@ -198,7 +201,11 @@ defmodule Pinchflat.Downloading.MediaDownloader do
     client_bypasses_cookies = not Source.client_override_supports_cookies?(client)
     should_use_cookies = !client_bypasses_cookies && (force_use_cookies || source_uses_cookies)
 
-    runner_opts = [output_filepath: output_filepath, use_cookies: should_use_cookies]
+    runner_opts = [
+      output_filepath: output_filepath,
+      use_cookies: should_use_cookies,
+      on_progress: &Progress.update(item_with_preloads.id, &1)
+    ]
 
     case {YtDlpMedia.get_downloadable_status(url, use_cookies: should_use_cookies), should_use_cookies} do
       {{:ok, :downloadable}, _} ->

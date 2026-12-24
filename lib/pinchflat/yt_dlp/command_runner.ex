@@ -8,6 +8,7 @@ defmodule Pinchflat.YtDlp.CommandRunner do
   alias Pinchflat.Settings
   alias Pinchflat.Utils.CliUtils
   alias Pinchflat.Utils.NumberUtils
+  alias Pinchflat.YtDlp.ProgressOutput
   alias Pinchflat.YtDlp.YtDlpCommandRunner
   alias Pinchflat.Utils.FilesystemUtils, as: FSUtils
 
@@ -37,6 +38,7 @@ defmodule Pinchflat.YtDlp.CommandRunner do
       returns {:partial, file_contents, output} instead of an error. Used for indexing,
       where one unavailable video or a channel without a Shorts tab shouldn't throw away
       everything else yt-dlp found.
+    - :on_progress - a function that's called with the percentage as a download goes on
 
   `url` can be a list of URLs; yt-dlp reads them in order.
 
@@ -50,14 +52,22 @@ defmodule Pinchflat.YtDlp.CommandRunner do
     print_to_file_opts = [{:print_to_file, output_template}, output_filepath]
     user_configured_opts = cookie_file_options(addl_opts) ++ rate_limit_options(addl_opts) ++ misc_options()
     # These must stay in exactly this order, hence why I'm giving it its own variable.
-    all_opts = command_opts ++ print_to_file_opts ++ user_configured_opts ++ global_options()
+    all_opts =
+      command_opts ++ print_to_file_opts ++ user_configured_opts ++ global_options() ++ progress_options(addl_opts)
+
     formatted_command_opts = List.wrap(url) ++ CliUtils.parse_options(all_opts)
 
     # Looking up a single video fails all the time for reasons that are fine (it premieres next
     # week). Whoever asked knows which, and logs it accordingly.
     log_opts = if action_name == :get_media_attributes, do: [failure_log_level: :debug], else: []
 
-    result = CliUtils.wrap_cmd(backend_executable(), formatted_command_opts, [stderr_to_stdout: true], log_opts)
+    cmd_opts =
+      case Keyword.get(addl_opts, :on_progress) do
+        nil -> [stderr_to_stdout: true]
+        on_progress -> [stderr_to_stdout: true, into: ProgressOutput.new(on_progress)]
+      end
+
+    result = CliUtils.wrap_cmd(backend_executable(), formatted_command_opts, cmd_opts, log_opts)
     parsed_result = parse_result(result, output_filepath, addl_opts)
 
     # A caller that passed its own file may still need it
@@ -157,6 +167,10 @@ defmodule Pinchflat.YtDlp.CommandRunner do
       :quiet,
       cache_dir: Path.join(Application.get_env(:pinchflat, :tmpfile_directory), "yt-dlp-cache")
     ] ++ plugin_dir_options()
+  end
+
+  defp progress_options(addl_opts) do
+    if Keyword.has_key?(addl_opts, :on_progress), do: ProgressOutput.options(), else: []
   end
 
   # Adds `--plugin-dirs <@plugin_dir>` ONLY when the directory exists and is non-empty.

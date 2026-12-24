@@ -1,48 +1,16 @@
 defmodule PinchflatWeb.Sources.SourceController do
   use PinchflatWeb, :controller
   use Pinchflat.Sources.SourcesQuery
-  use Pinchflat.Media.MediaQuery
 
   alias Pinchflat.Repo
-  alias Pinchflat.Tasks
   alias Pinchflat.Sources
-  alias Pinchflat.Sources.Source
-  alias Pinchflat.Media.MediaItem
-  alias Pinchflat.Media.SkipReason
+  alias Pinchflat.Sources.SourceStats
   alias Pinchflat.Media.FileSyncing
   alias Pinchflat.Media.FileSyncingWorker
   alias Pinchflat.Sources.SourceDeletionWorker
   alias Pinchflat.Downloading.DownloadingHelpers
   alias Pinchflat.SlowIndexing.SlowIndexingHelpers
   alias Pinchflat.Metadata.SourceMetadataStorageWorker
-
-  def index(conn, _params) do
-    sources =
-      from(s in Source,
-        where: is_nil(s.marked_for_deletion_at),
-        order_by: [asc: s.custom_name]
-      )
-      |> Repo.all()
-
-    source_ids = Enum.map(sources, & &1.id)
-
-    counts_by_source =
-      from(mi in MediaItem,
-        where: mi.source_id in ^source_ids,
-        group_by: mi.source_id,
-        select: {
-          mi.source_id,
-          %{
-            total: count(mi.id),
-            downloaded: count(fragment("CASE WHEN ? IS NOT NULL THEN 1 END", mi.media_filepath))
-          }
-        }
-      )
-      |> Repo.all()
-      |> Map.new()
-
-    render(conn, :index, sources: sources, counts_by_source: counts_by_source)
-  end
 
   # Serves the poster image for a source. Custom poster takes priority,
   # then falls back to auto-fetched poster, metadata poster, or SVG placeholder.
@@ -126,69 +94,11 @@ defmodule PinchflatWeb.Sources.SourceController do
   def show(conn, %{"id" => id} = params) do
     source = Repo.preload(Sources.get_source!(id), :media_profile)
 
-    pending_tasks =
-      source
-      |> Tasks.list_tasks_for(nil, [:executing, :available, :scheduled, :retryable])
-      |> Repo.preload(:job)
-
-    base_stats =
-      from(mi in MediaItem,
-        where: mi.source_id == ^source.id,
-        select: %{
-          total: count(mi.id),
-          downloaded: count(fragment("CASE WHEN ? IS NOT NULL THEN 1 END", mi.media_filepath)),
-          # Permanently failed items also have prevent_download = true, so exclude them from
-          # the prevented count to avoid double-counting across the two buckets.
-          failed: count(fragment("CASE WHEN ?::text = 'permanent' THEN 1 END", mi.error_type)),
-          # Only count items the USER explicitly prevented — manual eye-off or user script.
-          # Policy-stamped items (policy_members, policy_public, etc.) are system-driven and
-          # belong in the skipped bucket, not here.
-          prevented:
-            count(fragment("CASE WHEN ?::text IN ('manual', 'user_script') THEN 1 END", mi.download_prevented_reason)),
-          # Retrying items have a transient error but are not yet downloaded or prevented.
-          # We track them so they can be subtracted when computing the skipped remainder.
-          retrying:
-            count(
-              fragment(
-                "CASE WHEN ?::text = 'transient' AND ? IS NULL AND ? = false THEN 1 END",
-                mi.error_type,
-                mi.media_filepath,
-                mi.prevent_download
-              )
-            )
-        }
-      )
-      |> Repo.one()
-
-    # Use the full staged_pending logic (joins through source → media_profile) so that
-    # shorts, livestreams, members-only content, and cutoff-date items are NOT counted
-    # as pending in the stats bar.
-    pending_count =
-      MediaQuery.new()
-      |> MediaQuery.require_assoc(:media_profile)
-      |> where(^MediaQuery.for_source(source))
-      |> where(^dynamic(^MediaQuery.staged_pending()))
-      |> Repo.aggregate(:count, :id)
-
-    # Skipped = items the system filtered out (shorts, live, members-only, cutoff, duration,
-    # regex) — evaluated dynamically by staged_pending/0 so not stamped on the row.
-    # Computed as the arithmetic remainder after all other known states are subtracted.
-    skipped =
-      base_stats.total - base_stats.downloaded - pending_count -
-        base_stats.failed - base_stats.prevented - base_stats.retrying
-
-    counts =
-      base_stats
-      |> Map.put(:pending, pending_count)
-      |> Map.put(:skipped, skipped)
-
     render(conn, :show,
       source: source,
-      pending_tasks: pending_tasks,
-      counts: counts,
+      pending_count: SourceStats.counts(source).pending,
       client: Sources.effective_client(source),
-      confirm_sync: if(params["confirm_sync"] == "true", do: mostly_missing(source)),
-      skip_reasons: if(skipped > 0, do: skip_reasons(source), else: [])
+      confirm_sync: if(params["confirm_sync"] == "true", do: mostly_missing(source))
     )
   end
 
@@ -198,37 +108,6 @@ defmodule PinchflatWeb.Sources.SourceController do
       {:error, {:mostly_missing, counts}} -> counts
       _ -> nil
     end
-  end
-
-  # Why the "skipped" videos were left out. Nothing stores this per video (the download rules
-  # are evaluated on the fly), so it's worked out here with the same rules as
-  # MediaQuery.pending/0, first match wins. Returns [{reason, count}] in display order.
-
-  defp skip_reasons(source) do
-    profile = source.media_profile
-
-    pending_ids =
-      MediaQuery.new()
-      |> MediaQuery.require_assoc(:media_profile)
-      |> where(^MediaQuery.for_source(source))
-      |> where(^dynamic(^MediaQuery.staged_pending()))
-      |> select([mi], mi.id)
-      |> Repo.all()
-      |> MapSet.new()
-
-    from(mi in MediaItem,
-      where: mi.source_id == ^source.id and is_nil(mi.media_filepath),
-      where: is_nil(mi.error_type) or fragment("?::text <> 'permanent'", mi.error_type),
-      where:
-        is_nil(mi.download_prevented_reason) or
-          fragment("?::text NOT IN ('manual', 'user_script')", mi.download_prevented_reason),
-      # Retrying items have their own bucket
-      where: fragment("NOT (COALESCE(?::text = 'transient', false) AND ? = false)", mi.error_type, mi.prevent_download)
-    )
-    |> Repo.all()
-    |> Enum.reject(&MapSet.member?(pending_ids, &1.id))
-    |> Enum.frequencies_by(&SkipReason.for_item(&1, source, profile))
-    |> Enum.sort_by(fn {reason, _} -> Enum.find_index(SkipReason.order(), &(&1 == reason)) end)
   end
 
   def delete(conn, %{"id" => id} = params) do

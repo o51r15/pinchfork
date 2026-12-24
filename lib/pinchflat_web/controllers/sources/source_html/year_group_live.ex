@@ -2,9 +2,17 @@ defmodule PinchflatWeb.Sources.YearGroupLive do
   use PinchflatWeb, :live_view
   use Pinchflat.Media.MediaQuery
 
+  import PinchflatWeb.Sources.SourceHTML, only: [skip_reason_list: 1]
+
   alias Pinchflat.Repo
   alias Pinchflat.Media
   alias Pinchflat.Sources
+  alias Pinchflat.Sources.Source
+  alias Pinchflat.Sources.SourceStats
+  alias Pinchflat.YtDlp.ErrorText
+  alias Pinchflat.Downloading.Progress
+  alias Pinchflat.SlowIndexing.IndexPlan
+  alias PinchflatWeb.Helpers.LiveRefresh
   alias Pinchflat.Media.MediaItem
   alias Pinchflat.Media.SkipReason
   alias Pinchflat.Media.AvailabilityPolicy
@@ -21,12 +29,43 @@ defmodule PinchflatWeb.Sources.YearGroupLive do
 
   def render(%{years: []} = assigns) do
     ~H"""
-    <div class="pf-card">
-      <.empty_state
-        icon="hero-film"
-        title="No videos yet"
-        description="Pinchfork hasn't found any videos for this source. Use Check for new videos to look now."
-      />
+    <div class="pf-card" id="no-videos">
+      <%= case @nothing do %>
+        <% :checking -> %>
+          <.empty_state
+            icon="hero-magnifying-glass"
+            title="Looking for videos"
+            description={"The first ones show up here within a few minutes, without reloading the page.#{pause_text(@pause)}"}
+          />
+        <% {:all_skipped, count, reasons} -> %>
+          <.empty_state
+            icon="hero-funnel"
+            title={"Found #{count} #{if count == 1, do: "video", else: "videos"}, but your settings skip #{if count == 1, do: "it", else: "all of them"}"}
+          >
+            <:actions>
+              <div class="flex flex-col items-center gap-4">
+                <div>
+                  <.skip_reason_list reasons={reasons} source={@source} class="text-sm leading-6 text-muted" />
+                </div>
+                <button type="button" phx-click="toggle_show_excluded" id="toggle-excluded" class={outline_button()}>
+                  Show them
+                </button>
+              </div>
+            </:actions>
+          </.empty_state>
+        <% :nothing_found -> %>
+          <.empty_state icon="hero-film" title="Nothing to download so far" description={nothing_found_text(@source)}>
+            <:actions>
+              <.link href={~p"/sources/#{@source.id}/edit"} class={outline_button()}>Change the source's settings</.link>
+            </:actions>
+          </.empty_state>
+        <% :not_checked -> %>
+          <.empty_state
+            icon="hero-film"
+            title="No videos yet"
+            description="Pinchfork hasn't looked at this source yet. Use Check for new videos to do it now."
+          />
+      <% end %>
     </div>
     """
   end
@@ -61,7 +100,7 @@ defmodule PinchflatWeb.Sources.YearGroupLive do
               />
               <span class="shrink-0 text-base font-semibold text-fg">{year_data.year}</span>
               <span class="shrink-0 text-sm text-muted">
-                <.localized_number number={year_data.total} /> {if year_data.total == 1, do: "episode", else: "episodes"}
+                <.localized_number number={year_data.total} /> {if year_data.total == 1, do: "video", else: "videos"}
               </span>
               <div class="hidden h-1.5 min-w-12 flex-1 overflow-hidden rounded-full bg-surface-3 sm:block">
                 <div
@@ -76,7 +115,7 @@ defmodule PinchflatWeb.Sources.YearGroupLive do
               </span>
             </button>
 
-            <%!-- How many of this year's episodes to list; only while it's open --%>
+            <%!-- How many of this year's videos to list; only while it's open --%>
             <form :if={expanded} phx-change="change_page_size" class="flex shrink-0 items-center gap-1.5">
               <input type="hidden" name="year" value={year_data.year} />
               <label for={"page-size-#{year_data.year}"} class="text-xs text-muted">Show</label>
@@ -105,7 +144,7 @@ defmodule PinchflatWeb.Sources.YearGroupLive do
             </button>
           </div>
 
-          <%!-- Episodes --%>
+          <%!-- Videos --%>
           <div :if={expanded} class="overflow-x-auto border-t border-line">
             <table class="w-full text-sm">
               <thead>
@@ -123,7 +162,7 @@ defmodule PinchflatWeb.Sources.YearGroupLive do
                   <% status =
                     item_status(
                       item,
-                      expanded.active_job_ids,
+                      @active_job_ids,
                       @source.download_cutoff_date,
                       @source,
                       @source.media_profile
@@ -134,7 +173,7 @@ defmodule PinchflatWeb.Sources.YearGroupLive do
                       <div class="flex min-w-0 items-center gap-1.5">
                         <.tooltip
                           :if={item.last_error}
-                          tooltip={item.last_error}
+                          tooltip={ErrorText.explain(item.last_error)}
                           position="bottom-right"
                           tooltip_class="w-64"
                         >
@@ -155,7 +194,9 @@ defmodule PinchflatWeb.Sources.YearGroupLive do
                       {format_size(item.media_size_bytes)}
                     </td>
                     <td class="px-4 py-2">
-                      <.status_chip kind={status_kind(status)}>{status_label(status)}</.status_chip>
+                      <.status_chip kind={status_kind(status)}>
+                        {if status == :downloading, do: downloading_label(@progress[item.id]), else: status_label(status)}
+                      </.status_chip>
                     </td>
                     <td class="px-4 py-2 text-right">
                       <button
@@ -198,22 +239,27 @@ defmodule PinchflatWeb.Sources.YearGroupLive do
 
   def mount(_params, session, socket) do
     source = Sources.get_source!(session["source_id"]) |> Repo.preload(:media_profile)
-    show_excluded = false
-    years = load_year_summaries(source, show_excluded)
+    if connected?(socket), do: Progress.subscribe()
 
-    # Expand the most recent year by default
-    expanded_years =
-      case years do
-        [first | _] ->
-          items = load_items_for_year(source, first.year, @default_page_size, show_excluded)
-          active_ids = load_active_job_ids(source)
-          %{first.year => %{items: items, page_size: @default_page_size, active_job_ids: active_ids}}
+    {:ok,
+     socket
+     |> assign(source: source, expanded_years: %{}, show_excluded: false, opened: false)
+     |> LiveRefresh.attach()
+     |> reload_all()}
+  end
 
-        [] ->
-          %{}
-      end
+  # The source can be deleted while its page is open
+  def handle_info(:refresh, socket) do
+    case Repo.get(Source, socket.assigns.source.id) do
+      nil -> {:noreply, socket}
+      source -> {:noreply, socket |> assign(source: Repo.preload(source, :media_profile)) |> reload_all()}
+    end
+  end
 
-    {:ok, assign(socket, source: source, years: years, expanded_years: expanded_years, show_excluded: show_excluded)}
+  def handle_info(%{event: "progress", payload: %{media_item_id: id, percent: percent}}, socket) do
+    if MapSet.member?(socket.assigns.active_job_ids, id),
+      do: {:noreply, assign(socket, progress: Map.put(socket.assigns.progress, id, percent))},
+      else: {:noreply, socket}
   end
 
   # ---------------------------------------------------------------------------
@@ -228,8 +274,7 @@ defmodule PinchflatWeb.Sources.YearGroupLive do
       {:noreply, assign(socket, :expanded_years, Map.delete(socket.assigns.expanded_years, year))}
     else
       items = load_items_for_year(source, year, @default_page_size, socket.assigns.show_excluded)
-      active_ids = load_active_job_ids(source)
-      entry = %{items: items, page_size: @default_page_size, active_job_ids: active_ids}
+      entry = %{items: items, page_size: @default_page_size}
       {:noreply, assign(socket, :expanded_years, Map.put(socket.assigns.expanded_years, year, entry))}
     end
   end
@@ -258,7 +303,7 @@ defmodule PinchflatWeb.Sources.YearGroupLive do
       disable_item(item)
     end
 
-    {:noreply, reload_year(socket, item.uploaded_at.year)}
+    {:noreply, reload_all(socket)}
   end
 
   def handle_event("toggle_year", %{"year" => year_str}, socket) do
@@ -405,18 +450,46 @@ defmodule PinchflatWeb.Sources.YearGroupLive do
     ]
   end
 
-  # Batch-loads all active job media_item_ids for the source in one query.
-  # Used to determine the :downloading status badge without per-row joins.
+  # The videos that are being downloaded right now, in one query rather than one per row.
   # NOTE: oban_jobs.state is a Postgres enum — must cast to text for comparison.
   defp load_active_job_ids(source) do
     from(t in PFTask,
       join: j in assoc(t, :job),
-      where: t.source_id == ^source.id,
-      where: fragment("?::text", j.state) in ["executing", "available", "scheduled", "retryable"],
+      join: mi in assoc(t, :media_item),
+      where: mi.source_id == ^source.id,
+      where: fragment("?::text", j.state) == "executing",
       select: t.media_item_id
     )
     |> Repo.all()
     |> MapSet.new()
+  end
+
+  # Why there's nothing to list
+  defp nothing(source) do
+    counts = SourceStats.counts(source)
+
+    cond do
+      counts.total > 0 -> {:all_skipped, counts.total, SourceStats.skip_reasons(source)}
+      checking?(source) -> :checking
+      source.last_indexed_at -> :nothing_found
+      true -> :not_checked
+    end
+  end
+
+  # Running or about to. A source's next regular check is always scheduled, so that doesn't count.
+  defp checking?(source) do
+    states =
+      if source.last_indexed_at,
+        do: ["executing", "available"],
+        else: ["executing", "available", "scheduled", "retryable"]
+
+    from(t in PFTask,
+      join: j in assoc(t, :job),
+      where: t.source_id == ^source.id,
+      where: like(j.worker, "%IndexingWorker"),
+      where: fragment("?::text", j.state) in ^states
+    )
+    |> Repo.exists?()
   end
 
   # ---------------------------------------------------------------------------
@@ -516,45 +589,68 @@ defmodule PinchflatWeb.Sources.YearGroupLive do
   # Reload helpers
   # ---------------------------------------------------------------------------
 
-  defp reload_year(socket, year) do
-    source = socket.assigns.source
-    show_excluded = socket.assigns.show_excluded
+  defp reload_all(socket) do
+    %{source: source, show_excluded: show_excluded, expanded_years: expanded} = socket.assigns
     years = load_year_summaries(source, show_excluded)
-    active_ids = load_active_job_ids(source)
 
-    expanded_years =
-      if Map.has_key?(socket.assigns.expanded_years, year) do
-        page_size =
-          get_in(socket.assigns.expanded_years, [year, :page_size]) || @default_page_size
-
-        items = load_items_for_year(source, year, page_size, show_excluded)
-        entry = %{items: items, page_size: page_size, active_job_ids: active_ids}
-        Map.put(socket.assigns.expanded_years, year, entry)
-      else
-        socket.assigns.expanded_years
+    # The most recent year starts open, once there is one
+    expanded =
+      case years do
+        [first | _] when not socket.assigns.opened -> Map.put(expanded, first.year, %{page_size: @default_page_size})
+        _ -> expanded
       end
 
-    assign(socket, years: years, expanded_years: expanded_years)
-  end
-
-  defp reload_all(socket) do
-    source = socket.assigns.source
-    show_excluded = socket.assigns.show_excluded
-    years = load_year_summaries(source, show_excluded)
-    active_ids = load_active_job_ids(source)
-
     expanded_years =
-      Enum.reduce(socket.assigns.expanded_years, %{}, fn {year, entry}, acc ->
-        items = load_items_for_year(source, year, entry.page_size, show_excluded)
-        Map.put(acc, year, %{entry | items: items, active_job_ids: active_ids})
+      Map.new(expanded, fn {year, %{page_size: page_size}} ->
+        {year, %{page_size: page_size, items: load_items_for_year(source, year, page_size, show_excluded)}}
       end)
 
-    assign(socket, years: years, expanded_years: expanded_years)
+    assign(socket,
+      years: years,
+      expanded_years: expanded_years,
+      opened: socket.assigns.opened or years != [],
+      active_job_ids: load_active_job_ids(source),
+      progress: Progress.all(),
+      nothing: if(years == [], do: nothing(source)),
+      pause: Settings.get!(:extractor_sleep_interval_seconds)
+    )
   end
 
   # ---------------------------------------------------------------------------
   # Formatting helpers
   # ---------------------------------------------------------------------------
+
+  defp pause_text(pause) when pause >= 30 do
+    " Pinchfork waits about #{if pause in 50..70, do: "a minute", else: "#{pause} seconds"} between requests, so YouTube doesn't block you."
+  end
+
+  defp pause_text(_), do: ""
+
+  defp nothing_found_text(source) do
+    since =
+      if source.download_cutoff_date,
+        do: "There's nothing from #{Calendar.strftime(source.download_cutoff_date, "%-d %B %Y")} or later. ",
+        else: "There are no videos to be found. "
+
+    left_out = Enum.reject(["shorts", "streams"], &(&1 in IndexPlan.tabs_for(source.media_profile)))
+
+    not_read =
+      case left_out do
+        _ when source.collection_type != :channel -> ""
+        [] -> ""
+        ["shorts"] -> "Shorts aren't looked at, because the media profile leaves them out. "
+        ["streams"] -> "Livestreams aren't looked at, because the media profile leaves them out. "
+        _ -> "Shorts and livestreams aren't looked at, because the media profile leaves them out. "
+      end
+
+    since <> not_read <> "New videos show up here by themselves."
+  end
+
+  defp downloading_label(percent), do: "Downloading · #{percent |> Progress.text() |> String.downcase()}"
+
+  defp outline_button do
+    "inline-flex h-9 items-center rounded-lg border border-line px-3.5 text-sm font-semibold text-fg hover:bg-surface-2"
+  end
 
   defp format_episode_date(%DateTime{} = dt) do
     "#{dt.day} #{month_abbr(dt.month)}"
@@ -681,7 +777,7 @@ defmodule PinchflatWeb.Sources.YearGroupLive do
   defp status_label(:skipped_live), do: "Skipped · Live"
   defp status_label(:skipped_members), do: "Skipped · Members"
   defp status_label(:skipped_manual), do: "Turned off"
-  defp status_label(:skipped_cutoff), do: "Skipped · Cutoff"
+  defp status_label(:skipped_cutoff), do: "Skipped · Too old"
   defp status_label(:skipped_duration), do: "Skipped · Length"
   defp status_label(:skipped_title), do: "Skipped · Title"
   defp status_label(:skipped_profile_only), do: "Skipped · Profile"

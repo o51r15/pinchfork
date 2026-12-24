@@ -65,8 +65,8 @@
         <.client_chip client={@client} />
         <span class="ml-1 text-xs text-muted">
           {if @source.last_indexed_at,
-            do: "Last full scan #{time_ago(@source.last_indexed_at)}",
-            else: "First full scan not finished"}
+            do: "Last checked #{time_ago(@source.last_indexed_at)}",
+            else: "First check not finished yet"}
         </span>
       </div>
       <p
@@ -79,7 +79,7 @@
       >
         <.icon name="hero-exclamation-triangle-mini" class="mt-0.5 h-4 w-4 shrink-0 text-warn" />
         <span>
-          With no start date, the first scan reads every video on the channel, which can take hours or days for a big one.
+          With no start date, the first check reads every video on the channel, which can take hours or days for a big one.
           It picks up where it left off if it's interrupted. Set a start date in Edit to stop it sooner.
         </span>
       </p>
@@ -95,19 +95,19 @@
       <.link
         href={~p"/sources/#{@source}/force_index"}
         method="post"
-        data-confirm="Scan the whole channel or playlist for videos now?"
+        data-confirm="Look for new videos now?"
         class="inline-flex h-9 items-center gap-1.5 rounded-lg border border-line px-3.5 text-sm font-semibold text-fg hover:bg-surface-2"
       >
         <.icon name="hero-arrow-path-mini" class="h-4 w-4" /> Check for new videos
       </.link>
       <.link
-        :if={@source.download_media and @counts.pending > 0}
+        :if={@source.download_media and @pending_count > 0}
         href={~p"/sources/#{@source}/force_download_pending"}
         method="post"
-        data-confirm={"Start downloading the #{@counts.pending} pending videos now?"}
+        data-confirm={"Start downloading the #{@pending_count} waiting videos now?"}
         class="inline-flex h-9 items-center gap-1.5 rounded-lg border border-line px-3.5 text-sm font-semibold text-fg hover:bg-surface-2"
       >
-        <.icon name="hero-arrow-down-tray-mini" class="h-4 w-4" /> Download {@counts.pending} pending
+        <.icon name="hero-arrow-down-tray-mini" class="h-4 w-4" /> Download {@pending_count} waiting
       </.link>
 
       <div
@@ -193,43 +193,11 @@
   </div>
 </section>
 
-<%!-- Counts --%>
-<div class="mt-6 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6" id="source-counts">
-  <.count_card label="Videos" value={@counts.total} help="Found on YouTube" />
-  <.count_card label="Downloaded" value={@counts.downloaded} help="On disk" class="text-ok" />
-  <.count_card
-    label="Pending"
-    value={@counts.pending}
-    help="Waiting to download"
-    class={if @counts.pending > 0, do: "text-info", else: nil}
-  />
-  <.count_card
-    label="Failed"
-    value={@counts.failed}
-    help="Couldn't be downloaded"
-    class={if @counts.failed > 0, do: "text-bad", else: nil}
-  />
-  <div class="pf-card px-4 py-3" id="skipped-card">
-    <div class="text-xs font-medium text-muted">Skipped</div>
-    <div class="tabular mt-0.5 text-2xl font-semibold tracking-tight text-fg">
-      <.localized_number number={@counts.skipped} />
-    </div>
-    <div :if={@skip_reasons == []} class="mt-0.5 text-[11px] leading-4 text-muted">Left out by download rules</div>
-    <div :for={{owner, reasons} <- group_skip_reasons(@skip_reasons)} class="mt-0.5 text-[11px] leading-4 text-muted">
-      {Enum.map_join(reasons, ", ", fn {reason, count} -> skip_reason_text(reason, count) end)}
-      <span :if={owner == :profile}>
-        ·
-        <.link href={~p"/media_profiles/#{@source.media_profile_id}"} class="text-accent hover:underline">
-          {@source.media_profile.name} profile
-        </.link>
-      </span>
-      <span :if={owner == :source}>
-        · <.link href={~p"/sources/#{@source}/edit"} class="text-accent hover:underline">source settings</.link>
-      </span>
-    </div>
-  </div>
-  <.count_card label="Turned off" value={@counts.prevented} help="Switched off by hand or a script" />
-</div>
+<%!-- What's going on, and the counts --%>
+{live_render(@conn, PinchflatWeb.Sources.StatusLive,
+  id: "source-status",
+  session: %{"source_id" => @source.id, "part" => "summary"}
+)}
 
 <%!-- Episodes, grouped by year --%>
 <div class="mt-6">
@@ -240,36 +208,7 @@
   )}
 </div>
 
-<%!-- Background jobs for this source --%>
-<section class="pf-card mt-6" x-data={"{ open: #{@pending_tasks != []} }"} id="source-jobs">
-  <button type="button" class="flex w-full items-center justify-between px-5 py-3.5 text-left" x-on:click="open = !open">
-    <span class="flex items-center gap-2 text-base font-semibold text-fg">
-      Background jobs
-      <.status_chip :if={@pending_tasks != []} kind={:accent}>{length(@pending_tasks)}</.status_chip>
-    </span>
-    <.icon name="hero-chevron-down" class="h-4 w-4 text-muted transition-transform" x-bind:class="open && 'rotate-180'" />
-  </button>
-  <div x-show="open" x-cloak>
-    <p :if={@pending_tasks == []} class="border-t border-line px-5 py-4 text-sm text-muted">
-      Nothing running or queued for this source.
-    </p>
-    <table :if={@pending_tasks != []} class="w-full text-sm">
-      <thead>
-        <tr class="border-t border-line text-left text-xs font-medium uppercase tracking-wide text-muted">
-          <th class="px-5 py-2 font-medium">Job</th>
-          <th class="px-3 py-2 font-medium">State</th>
-          <th class="px-5 py-2 font-medium">Scheduled</th>
-        </tr>
-      </thead>
-      <tbody>
-        <tr :for={task <- @pending_tasks} class="border-t border-line">
-          <td class="px-5 py-2.5 text-fg">{job_label(task.job.worker)}</td>
-          <td class="px-3 py-2.5">
-            <.status_chip kind={job_state_kind(task.job.state)}>{job_state_label(task.job.state)}</.status_chip>
-          </td>
-          <td class="px-5 py-2.5 text-muted"><.datetime_in_zone datetime={task.job.scheduled_at} /></td>
-        </tr>
-      </tbody>
-    </table>
-  </div>
-</section>
+{live_render(@conn, PinchflatWeb.Sources.StatusLive,
+  id: "source-jobs-list",
+  session: %{"source_id" => @source.id, "part" => "jobs"}
+)}

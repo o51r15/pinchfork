@@ -6,6 +6,7 @@ defmodule Pinchflat.Pages.HistoryTableLive do
 
   alias Pinchflat.Repo
   alias Pinchflat.Utils.NumberUtils
+  alias Pinchflat.YtDlp.ErrorText
   alias Pinchflat.Downloading.DownloadingHelpers
   alias PinchflatWeb.CustomComponents.TextComponents
   alias PinchflatWeb.Helpers.SortingHelpers
@@ -56,29 +57,26 @@ defmodule Pinchflat.Pages.HistoryTableLive do
       <div class="max-w-full overflow-x-auto">
         <.table rows={@records} table_class="text-white" sort_key={to_string(@sort_attr)} sort_direction={@sort_dir}>
           <:col :let={media_item} label="Title" class="max-w-xs">
-            <section class="flex items-center space-x-1">
-              <.tooltip
-                :if={media_item.last_error}
-                tooltip={media_item.last_error}
-                position="bottom-right"
-                tooltip_class="w-64"
-              >
-                <.icon name="hero-exclamation-circle-solid" class="text-red-500" />
-              </.tooltip>
-              <span class="truncate">
-                <.subtle_link href={~p"/sources/#{media_item.source_id}/media/#{media_item.id}"}>
-                  {media_item.title}
-                </.subtle_link>
-              </span>
-            </section>
+            <div class="truncate">
+              <.subtle_link href={~p"/sources/#{media_item.source_id}/media/#{media_item.id}"}>
+                {media_item.title}
+              </.subtle_link>
+            </div>
+            <p
+              :if={media_item.last_error}
+              class="mt-0.5 whitespace-normal text-xs leading-4 text-muted"
+              title={media_item.last_error}
+            >
+              {ErrorText.explain(media_item.last_error)}
+            </p>
           </:col>
-          <:col :let={media_item} label="Upload Date" sort_key="uploaded_at">
+          <:col :let={media_item} label="Uploaded" sort_key="uploaded_at">
             {DateTime.to_date(media_item.uploaded_at)}
           </:col>
-          <:col :let={media_item} label="Indexed At" sort_key="inserted_at">
+          <:col :let={media_item} label="Found" sort_key="inserted_at">
             {format_datetime(media_item.inserted_at)}
           </:col>
-          <:col :let={media_item} :if={@media_state == "retry"} label="Next Retry">
+          <:col :let={media_item} :if={@media_state == "retry"} label="Next try">
             <span
               :if={media_item.next_retry_at}
               id={"retry-countdown-#{media_item.id}"}
@@ -89,7 +87,7 @@ defmodule Pinchflat.Pages.HistoryTableLive do
             </span>
             <span :if={is_nil(media_item.next_retry_at)}>queued</span>
           </:col>
-          <:col :let={media_item} :if={@media_state == "downloaded"} label="Downloaded At" sort_key="media_downloaded_at">
+          <:col :let={media_item} :if={@media_state == "downloaded"} label="Downloaded" sort_key="media_downloaded_at">
             {format_datetime(media_item.media_downloaded_at)}
           </:col>
           <:col :let={media_item} label="Source" class="truncate max-w-xs">

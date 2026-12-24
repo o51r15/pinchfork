@@ -128,6 +128,30 @@ defmodule PinchflatWeb.Sources.SourceHTML do
     |> Enum.sort_by(fn {owner, _} -> Enum.find_index([:profile, :source, :other], &(&1 == owner)) end)
   end
 
+  @doc """
+  The reasons videos were skipped, each with a link to where that's decided.
+  """
+  attr :reasons, :list, required: true
+  attr :source, :map, required: true
+  attr :class, :string, default: "mt-0.5 text-[11px] leading-4 text-muted"
+
+  def skip_reason_list(assigns) do
+    ~H"""
+    <div :for={{owner, reasons} <- group_skip_reasons(@reasons)} class={@class}>
+      {Enum.map_join(reasons, ", ", fn {reason, count} -> skip_reason_text(reason, count) end)}
+      <span :if={owner == :profile}>
+        ·
+        <.link href={~p"/media_profiles/#{@source.media_profile_id}"} class="text-accent hover:underline">
+          {@source.media_profile.name} profile
+        </.link>
+      </span>
+      <span :if={owner == :source}>
+        · <.link href={~p"/sources/#{@source}/edit"} class="text-accent hover:underline">source settings</.link>
+      </span>
+    </div>
+    """
+  end
+
   defp skip_reason_owner(reason) when reason in [:short, :livestream, :profile_only], do: :profile
   defp skip_reason_owner(reason) when reason in [:members, :public, :cutoff, :duration, :title], do: :source
   defp skip_reason_owner(_reason), do: :other
@@ -139,7 +163,7 @@ defmodule PinchflatWeb.Sources.SourceHTML do
   def skip_reason_text(:profile_only, n), do: "#{n} regular #{plural(n, "video")}"
   def skip_reason_text(:members, n), do: "#{n} members-only"
   def skip_reason_text(:public, n), do: "#{n} public #{plural(n, "video")}"
-  def skip_reason_text(:cutoff, n), do: "#{n} before the cutoff date"
+  def skip_reason_text(:cutoff, n), do: "#{n} before the start date"
   def skip_reason_text(:duration, n), do: "#{n} too short or too long"
   def skip_reason_text(:title, n), do: "#{n} not matching the title filter"
   def skip_reason_text(_other, n), do: "#{n} for other reasons"
@@ -176,8 +200,8 @@ defmodule PinchflatWeb.Sources.SourceHTML do
   end
 
   @job_labels %{
-    "FastIndexingWorker" => "Checking for new uploads",
-    "MediaCollectionIndexingWorker" => "Full scan",
+    "FastIndexingWorker" => "Quick check for new videos",
+    "MediaCollectionIndexingWorker" => "Looking for videos",
     "MediaDownloadWorker" => "Downloading a video",
     "SourceMetadataStorageWorker" => "Fetching artwork and description",
     "FileSyncingWorker" => "Checking files on disk",

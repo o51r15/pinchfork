@@ -4,13 +4,14 @@ defmodule Pinchflat.Pages.JobTableLive do
 
   alias Pinchflat.Repo
   alias Pinchflat.Tasks.Task
+  alias Pinchflat.Downloading.Progress
   alias PinchflatWeb.CustomComponents.TextComponents
 
   def render(%{tasks: []} = assigns) do
     ~H"""
     <div class="flex items-center gap-3 rounded-lg border border-dashed border-line px-4 py-6 text-sm text-muted">
       <.icon name="hero-pause-circle" class="h-5 w-5 shrink-0" />
-      Nothing is running right now. Downloads and scans show up here while they work.
+      Nothing is running right now. Downloads and checks for new videos show up here while they work.
     </div>
     """
   end
@@ -32,6 +33,9 @@ defmodule Pinchflat.Pages.JobTableLive do
             <span class="inline-flex items-center gap-2 text-fg">
               <span class="h-2 w-2 shrink-0 animate-pulse rounded-full bg-accent"></span>
               {PinchflatWeb.Sources.SourceHTML.job_label(task.job.worker)}
+              <span :if={task.media_item_id} class="tabular text-muted">
+                {Progress.text(@progress[task.media_item_id])}
+              </span>
             </span>
           </td>
           <td class="max-w-md truncate px-3 py-2.5">
@@ -48,11 +52,17 @@ defmodule Pinchflat.Pages.JobTableLive do
   def mount(_params, _session, socket) do
     PinchflatWeb.Endpoint.subscribe("job:state")
 
-    {:ok, assign(socket, tasks: get_tasks())}
+    if connected?(socket), do: Progress.subscribe()
+
+    {:ok, assign(socket, tasks: get_tasks(), progress: Progress.all())}
   end
 
   def handle_info(%{topic: "job:state", event: "change"}, socket) do
-    {:noreply, assign(socket, tasks: get_tasks())}
+    {:noreply, assign(socket, tasks: get_tasks(), progress: Progress.all())}
+  end
+
+  def handle_info(%{event: "progress", payload: %{media_item_id: id, percent: percent}}, socket) do
+    {:noreply, assign(socket, progress: Map.put(socket.assigns.progress, id, percent))}
   end
 
   @doc """
