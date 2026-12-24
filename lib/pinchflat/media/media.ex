@@ -10,6 +10,7 @@ defmodule Pinchflat.Media do
   alias Pinchflat.Tasks
   alias Pinchflat.Sources.Source
   alias Pinchflat.Media.MediaItem
+  alias Pinchflat.Media.FileSyncing
   alias Pinchflat.Utils.FilesystemUtils
   alias Pinchflat.Metadata.MediaMetadata
 
@@ -242,7 +243,7 @@ defmodule Pinchflat.Media do
   Returns {:ok, %MediaItem{}} | {:error, %Ecto.Changeset{}}
   """
   def delete_media_files(%MediaItem{} = media_item, addl_attrs \\ %{}) do
-    filepath_attrs = MediaItem.filepath_attribute_defaults()
+    filepath_attrs = Map.put(MediaItem.filepath_attribute_defaults(), :missing_filepaths, nil)
 
     Tasks.delete_tasks_for(media_item)
     {:ok, _} = do_delete_media_files(media_item)
@@ -264,6 +265,8 @@ defmodule Pinchflat.Media do
     MediaItem.filepath_attributes()
     |> Enum.map(fn
       :subtitle_filepaths = field -> Enum.map(mapped_struct[field], fn [_, filepath] -> filepath end)
+      # Another program may have converted the video since (an .mp4 that's an .mkv now)
+      :media_filepath = field -> List.wrap(FileSyncing.locate(mapped_struct[field]))
       field -> List.wrap(mapped_struct[field])
     end)
     |> List.flatten()

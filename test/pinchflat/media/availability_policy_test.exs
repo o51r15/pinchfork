@@ -67,7 +67,7 @@ defmodule Pinchflat.Media.AvailabilityPolicyTest do
       source = source_fixture(%{retention_period_days: 7})
 
       item =
-        media_item_fixture(%{
+        media_item_with_attachments(%{
           source_id: source.id,
           media_downloaded_at: DateTime.add(DateTime.utc_now(), -10, :day)
         })

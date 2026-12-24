@@ -16,23 +16,35 @@ defmodule Pinchflat.Media.FileSyncingWorker do
 
   Returns {:ok, %Task{}} | {:error, %Ecto.Changeset{}}
   """
-  def kickoff_with_task(source, opts \\ []) do
+  def kickoff_with_task(source, job_args \\ %{}, opts \\ []) do
     %{id: source.id}
+    |> Map.merge(job_args)
     |> FileSyncingWorker.new(opts)
     |> Tasks.create_job_with_task(source)
   end
 
   @doc """
-  Deletes a profile and optionally deletes its files
+  Makes a source's videos match the files on disk. Does nothing when the downloads folder is
+  unavailable, or when most files are missing and the person hasn't confirmed that that's right
+  (`confirmed: true`): much more likely the drive is offline than that they're all gone.
 
-  Returns :ok
+  Returns :ok | {:cancel, binary()}
   """
   @impl Oban.Worker
-  def perform(%Oban.Job{args: %{"id" => source_id}}) do
-    source = Repo.preload(Sources.get_source!(source_id), :media_items)
+  def perform(%Oban.Job{args: %{"id" => source_id} = args}) do
+    source = Sources.get_source!(source_id)
 
-    FileSyncing.sync_file_presence_on_disk(source.media_items)
+    case {FileSyncing.check(source), args["confirmed"]} do
+      {{:error, :folder_unavailable}, _} ->
+        {:cancel, "The downloads folder is unavailable or empty"}
 
-    :ok
+      {{:error, {:mostly_missing, counts}}, confirmed} when confirmed != true ->
+        {:cancel, "#{counts.missing} of #{counts.downloaded} files are missing. Not changing anything unconfirmed"}
+
+      _ ->
+        FileSyncing.sync_file_presence_on_disk(Repo.preload(source, :media_items).media_items)
+
+        :ok
+    end
   end
 end

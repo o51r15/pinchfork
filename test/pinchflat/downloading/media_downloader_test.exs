@@ -55,6 +55,19 @@ defmodule Pinchflat.Downloading.MediaDownloaderTest do
       assert updated_media_item.metadata.thumbnail_filepath =~ "media_items/#{media_item.id}/thumbnail.jpg"
     end
 
+    test "a failed thumbnail doesn't stop the download from being recorded", %{media_item: media_item} do
+      expect(YtDlpRunnerMock, :run, 3, fn
+        _url, :get_downloadable_status, _opts, _ot, _addl -> {:ok, "{}"}
+        _url, :download_thumbnail, _opts, _ot, _addl -> {:error, "HTTP Error 429: Too Many Requests", 1}
+        _url, :download, _opts, _ot, _addl -> {:ok, render_metadata(:media_metadata)}
+      end)
+
+      assert {:ok, updated_media_item} = MediaDownloader.download_for_media_item(media_item)
+      assert updated_media_item.media_filepath
+      assert updated_media_item.metadata.metadata_filepath
+      refute updated_media_item.metadata.thumbnail_filepath
+    end
+
     test "errors for non-downloadable media are passed through", %{media_item: media_item} do
       expect(YtDlpRunnerMock, :run, fn _url, :get_downloadable_status, _opts, _ot, _addl ->
         {:ok, Phoenix.json_library().encode!(%{"live_status" => "is_live"})}

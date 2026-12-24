@@ -193,6 +193,22 @@ defmodule PinchflatWeb.SourceControllerTest do
       assert [_] = all_enqueued(worker: FileSyncingWorker)
     end
 
+    test "asks first when most files are missing", %{conn: conn} do
+      source = source_fixture()
+      media_item_with_attachments(%{source_id: source.id})
+      for n <- 1..4, do: media_item_fixture(%{media_filepath: "/tmp/gone_#{n}.mp4", source_id: source.id})
+
+      asked = post(conn, ~p"/sources/#{source.id}/sync_files_on_disk")
+      assert redirected_to(asked) == ~p"/sources/#{source.id}?confirm_sync=true"
+      assert [] = all_enqueued(worker: FileSyncingWorker)
+
+      html = conn |> get(~p"/sources/#{source.id}?confirm_sync=true") |> html_response(200)
+      assert html =~ "4 of 5 videos can't be found on disk"
+
+      post(conn, ~p"/sources/#{source.id}/sync_files_on_disk?confirmed=true")
+      assert [%{args: %{"confirmed" => true}}] = all_enqueued(worker: FileSyncingWorker)
+    end
+
     test "redirects to the source page", %{conn: conn} do
       source = source_fixture()
 

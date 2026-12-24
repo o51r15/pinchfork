@@ -9,6 +9,7 @@ defmodule PinchflatWeb.Sources.SourceController do
   alias Pinchflat.Sources.Source
   alias Pinchflat.Media.MediaItem
   alias Pinchflat.Media.SkipReason
+  alias Pinchflat.Media.FileSyncing
   alias Pinchflat.Media.FileSyncingWorker
   alias Pinchflat.Sources.SourceDeletionWorker
   alias Pinchflat.Downloading.DownloadingHelpers
@@ -122,7 +123,7 @@ defmodule PinchflatWeb.Sources.SourceController do
     end
   end
 
-  def show(conn, %{"id" => id}) do
+  def show(conn, %{"id" => id} = params) do
     source = Repo.preload(Sources.get_source!(id), :media_profile)
 
     pending_tasks =
@@ -186,8 +187,17 @@ defmodule PinchflatWeb.Sources.SourceController do
       pending_tasks: pending_tasks,
       counts: counts,
       client: Sources.effective_client(source),
+      confirm_sync: if(params["confirm_sync"] == "true", do: mostly_missing(source)),
       skip_reasons: if(skipped > 0, do: skip_reasons(source), else: [])
     )
+  end
+
+  # Counts for the "most files are missing, are you sure?" question, if it's still true
+  defp mostly_missing(source) do
+    case FileSyncing.check(source) do
+      {:error, {:mostly_missing, counts}} -> counts
+      _ -> nil
+    end
   end
 
   # Why the "skipped" videos were left out. Nothing stores this per video (the download rules
@@ -277,13 +287,30 @@ defmodule PinchflatWeb.Sources.SourceController do
     )
   end
 
-  def sync_files_on_disk(conn, %{"source_id" => id}) do
-    wrap_forced_action(
-      conn,
-      id,
-      "File sync enqueued.",
-      &FileSyncingWorker.kickoff_with_task/1
-    )
+  def sync_files_on_disk(conn, %{"source_id" => id} = params) do
+    source = Sources.get_source!(id)
+    confirmed = params["confirmed"] == "true"
+
+    case {FileSyncing.check(source), confirmed} do
+      {{:error, :folder_unavailable}, _} ->
+        conn
+        |> put_flash(
+          :error,
+          "Your downloads folder is empty or can't be reached, so nothing was changed. " <>
+            "If it's on another drive or a NAS, check that it's connected, restart Pinchfork and try again."
+        )
+        |> redirect(to: ~p"/sources/#{source}")
+
+      {{:error, {:mostly_missing, _counts}}, false} ->
+        redirect(conn, to: ~p"/sources/#{source}?confirm_sync=true")
+
+      {{_, _}, _} ->
+        FileSyncingWorker.kickoff_with_task(source, %{confirmed: confirmed})
+
+        conn
+        |> put_flash(:info, "Checking this source's files. Reload the page in a moment to see the result.")
+        |> redirect(to: ~p"/sources/#{source}")
+    end
   end
 
   def edit_metadata(conn, %{"source_id" => id} = params) do

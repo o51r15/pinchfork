@@ -3,10 +3,16 @@ defmodule Pinchflat.Media.FileSyncing do
   Functions for ensuring file state is accurately reflected in the database.
   """
 
+  import Ecto.Query, warn: false
+
+  alias Pinchflat.Repo
   alias Pinchflat.Media
+  alias Pinchflat.Sources.Source
   alias Pinchflat.Utils.MapUtils
   alias Pinchflat.Media.MediaItem
   alias Pinchflat.Utils.FilesystemUtils, as: FSUtils
+
+  @media_extensions ~w(.mkv .mp4 .m4v .webm .mov .avi .ts .m4a .mp3 .opus .ogg .flac .aac .wav)
 
   @doc """
   Deletes files that are no longer needed by a media item.
@@ -36,7 +42,75 @@ defmodule Pinchflat.Media.FileSyncing do
   end
 
   @doc """
-  Nillifies any media item filepaths that don't exist on disk for a list of media items
+  Finds a video file, even if another program converted it: same folder and name, another
+  type (an .mp4 that's an .mkv now).
+
+  Returns binary() | nil
+  """
+  def locate(nil), do: nil
+
+  def locate(filepath) do
+    if File.exists?(filepath) do
+      filepath
+    else
+      rootname = Path.rootname(filepath)
+
+      Enum.find_value(@media_extensions, fn extension ->
+        candidate = rootname <> extension
+
+        if File.exists?(candidate), do: candidate
+      end)
+    end
+  end
+
+  @doc """
+  Looks at a source's downloaded files without changing anything, to see whether a sync is safe.
+  A drive that's offline looks just like every file having been deleted.
+
+  Returns
+    - {:ok, %{downloaded: integer(), missing: integer()}}
+    - {:error, :folder_unavailable} when the downloads folder is gone or empty
+    - {:error, {:mostly_missing, %{downloaded: integer(), missing: integer()}}}
+  """
+  def check(%Source{} = source) do
+    filepaths =
+      Repo.all(
+        from(m in MediaItem,
+          where: m.source_id == ^source.id and not is_nil(m.media_filepath),
+          select: m.media_filepath
+        )
+      )
+
+    if filepaths != [] and not media_folder_available?() do
+      {:error, :folder_unavailable}
+    else
+      counts = %{downloaded: length(filepaths), missing: Enum.count(filepaths, &(locate(&1) == nil))}
+
+      if counts.missing >= 3 and counts.missing * 2 >= counts.downloaded,
+        do: {:error, {:mostly_missing, counts}},
+        else: {:ok, counts}
+    end
+  end
+
+  @doc """
+  Whether the downloads folder is there and has something in it. Pinchfork writes a file of its
+  own there at startup, which doesn't count.
+
+  Returns boolean()
+  """
+  def media_folder_available? do
+    case File.ls(Application.get_env(:pinchflat, :media_directory)) do
+      {:ok, entries} -> entries -- [".keep", ".pinchfork-write-test"] != []
+      _ -> false
+    end
+  end
+
+  @doc """
+  Makes the database match the files on disk for a list of media items:
+
+    - files that are gone are cleared, but where they were is remembered
+    - files that are back at a remembered place are matched up again
+    - a video that was converted to another type is found under its new name
 
   returns [%MediaItem{}]
   """
@@ -49,6 +123,43 @@ defmodule Pinchflat.Media.FileSyncing do
 
       updated_media_item
     end)
+  end
+
+  @doc """
+  Goes through every downloaded video and corrects what can be corrected without guessing: the
+  name of a video that was converted to another type, and a size that was never recorded. Never
+  marks anything as missing.
+
+  Returns the number of videos corrected :: integer()
+  """
+  def repair_all do
+    from(m in MediaItem,
+      where: not is_nil(m.media_filepath),
+      select: struct(m, [:id, :media_filepath, :media_size_bytes])
+    )
+    |> Repo.all()
+    |> Enum.count(&repair/1)
+  end
+
+  # Writes only these two columns, straight to the row: the list can be long, and a download may
+  # be changing the rest of the video at the same time
+  defp repair(media_item) do
+    filepath = locate(media_item.media_filepath)
+
+    cond do
+      filepath == nil ->
+        false
+
+      filepath == media_item.media_filepath and media_item.media_size_bytes != nil ->
+        false
+
+      true ->
+        {count, _} =
+          from(m in MediaItem, where: m.id == ^media_item.id and m.media_filepath == ^media_item.media_filepath)
+          |> Repo.update_all(set: [media_filepath: filepath, media_size_bytes: file_size(filepath)])
+
+        count == 1
+    end
   end
 
   defp handle_file_deletion(old_attributes, new_attributes) do
@@ -70,24 +181,50 @@ defmodule Pinchflat.Media.FileSyncing do
   end
 
   defp sync_media_item_files(media_item) do
-    non_subtitle_keys = MediaItem.filepath_attributes() -- [:subtitle_filepaths]
-    subtitle_keys = MapUtils.from_nested_list(media_item.subtitle_filepaths)
-    non_subtitles = Map.take(media_item, non_subtitle_keys)
+    remembered = media_item.missing_filepaths || %{}
+    single_keys = MediaItem.filepath_attributes() -- [:subtitle_filepaths]
 
-    # This one is checking for the negative (ie: only update if the file doesn't exist)
-    new_non_subtitle_attrs =
-      Enum.reduce(non_subtitles, %{}, fn {key, filepath}, acc ->
-        if filepath && File.exists?(filepath), do: acc, else: Map.put(acc, key, nil)
+    {attrs, missing} =
+      Enum.reduce(single_keys, {%{}, %{}}, fn key, {attrs, missing} ->
+        known = Map.get(media_item, key) || remembered[to_string(key)]
+        found = if key == :media_filepath, do: locate(known), else: existing(known)
+
+        missing = if known && !found, do: Map.put(missing, to_string(key), known), else: missing
+
+        {Map.put(attrs, key, found), missing}
       end)
 
-    # This one is checking for the positive (ie: only update if the file exists)
-    # This is because subtitles, being an array type in the DB, are most easily updated
-    # by a full replacement rather than finding the actual diff
-    new_subtitle_attrs =
-      Enum.reduce(subtitle_keys, [], fn {key, filepath}, acc ->
-        if filepath && File.exists?(filepath), do: acc ++ [[key, filepath]], else: acc
-      end)
+    subtitles =
+      Map.merge(
+        MapUtils.from_nested_list(remembered["subtitle_filepaths"] || []),
+        MapUtils.from_nested_list(media_item.subtitle_filepaths)
+      )
 
-    Map.put(new_non_subtitle_attrs, :subtitle_filepaths, new_subtitle_attrs)
+    {found_subtitles, missing_subtitles} =
+      subtitles
+      |> Enum.sort()
+      |> Enum.map(fn {language, filepath} -> [language, filepath] end)
+      |> Enum.split_with(fn [_language, filepath] -> existing(filepath) end)
+
+    missing =
+      if missing_subtitles == [], do: missing, else: Map.put(missing, "subtitle_filepaths", missing_subtitles)
+
+    Map.merge(attrs, %{
+      subtitle_filepaths: found_subtitles,
+      missing_filepaths: if(missing == %{}, do: nil, else: missing),
+      media_size_bytes: file_size(attrs.media_filepath) || media_item.media_size_bytes
+    })
+  end
+
+  defp existing(nil), do: nil
+  defp existing(filepath), do: if(File.exists?(filepath), do: filepath)
+
+  defp file_size(nil), do: nil
+
+  defp file_size(filepath) do
+    case File.stat(filepath) do
+      {:ok, %{size: size}} -> size
+      _ -> nil
+    end
   end
 end

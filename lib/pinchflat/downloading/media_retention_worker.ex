@@ -12,10 +12,14 @@ defmodule Pinchflat.Downloading.MediaRetentionWorker do
 
   alias Pinchflat.Repo
   alias Pinchflat.Media
+  alias Pinchflat.Media.FileSyncing
 
   @doc """
   Deletes media items that are past their retention date and prevents
   them from being re-downloaded.
+
+  A source's start date never deletes anything: it decides what gets downloaded, and videos
+  from before it that are already here stay.
 
   This worker is scheduled to run daily via the Oban Cron plugin.
 
@@ -23,8 +27,13 @@ defmodule Pinchflat.Downloading.MediaRetentionWorker do
   """
   @impl Oban.Worker
   def perform(%Oban.Job{}) do
-    cull_cullable_media_items()
-    delete_media_items_from_before_cutoff()
+    # With the drive offline the files can't be deleted, but the videos would still be recorded
+    # as removed and the files left behind for good. Tomorrow is soon enough.
+    if FileSyncing.media_folder_available?() do
+      cull_cullable_media_items()
+    else
+      Logger.warning("Not removing old videos: the downloads folder is empty or can't be reached")
+    end
 
     :ok
   end
@@ -45,30 +54,6 @@ defmodule Pinchflat.Downloading.MediaRetentionWorker do
       Media.delete_media_files(media_item, %{
         prevent_download: true,
         download_prevented_reason: "retention",
-        culled_at: DateTime.utc_now()
-      })
-    end)
-  end
-
-  # NOTE: Since this is a date and not a datetime, we can't add logic to have to-the-minute
-  # comparison like we can with retention periods. We can only compare to the day.
-  defp delete_media_items_from_before_cutoff do
-    deletable_media =
-      MediaQuery.new()
-      |> MediaQuery.require_assoc(:source)
-      |> where(^MediaQuery.deletable_based_on_source_cutoff())
-      |> Repo.all()
-
-    Logger.info("Deleting #{length(deletable_media)} media items that are from before the source cutoff")
-
-    Enum.each(deletable_media, fn media_item ->
-      # Note that I'm not setting `prevent_download` on the media_item here.
-      # That's because cutoff_date can easily change and it's a valid behavior to re-download older
-      # media items if the cutoff_date changes.
-      # Download is ultimately prevented because `MediaQuery.pending()` only returns media items
-      # from after the cutoff date (among other things), so it's not like the media will just immediately
-      # be re-downloaded.
-      Media.delete_media_files(media_item, %{
         culled_at: DateTime.utc_now()
       })
     end)

@@ -43,6 +43,13 @@ defmodule Pinchflat.Downloading.MediaDownloader do
 
         {:error, error_atom, message}
 
+      {:save_failed, changeset} ->
+        message = "The video downloaded, but it couldn't be saved to the library: #{inspect(changeset.errors)}"
+        Logger.error("Media item ##{media_item.id}: #{message}")
+        Media.update_media_item(media_item, %{last_error: StringUtils.wrap_string(message)})
+
+        {:error, :unknown, message}
+
       {:recovered, media_item, message} ->
         {:ok, updated_media_item} = Media.update_media_item(media_item, %{last_error: StringUtils.wrap_string(message)})
 
@@ -79,7 +86,9 @@ defmodule Pinchflat.Downloading.MediaDownloader do
 
     case download_with_options(media_item.original_url, media_with_preloads, output_filepath, override_opts) do
       {:ok, parsed_json} ->
-        update_media_item_from_parsed_json(media_with_preloads, parsed_json)
+        with {:error, changeset} <- update_media_item_from_parsed_json(media_with_preloads, parsed_json) do
+          {:save_failed, changeset}
+        end
 
       {:error, :unsuitable_for_download} ->
         message =
@@ -131,6 +140,8 @@ defmodule Pinchflat.Downloading.MediaDownloader do
       |> Map.merge(%{
         media_downloaded_at: DateTime.utc_now(),
         culled_at: nil,
+        missing_filepaths: nil,
+        media_size_bytes: file_size(parsed_json["filepath"]),
         nfo_filepath: determine_nfo_filepath(media_with_preloads, parsed_json),
         metadata: %{
           # IDEA: might be worth kicking off a job for this since thumbnail fetching
@@ -143,6 +154,15 @@ defmodule Pinchflat.Downloading.MediaDownloader do
     # Don't forgor to use preloaded associations or updates to
     # associations won't work!
     Media.update_media_item(media_with_preloads, parsed_attrs)
+  end
+
+  defp file_size(nil), do: nil
+
+  defp file_size(filepath) do
+    case File.stat(filepath) do
+      {:ok, %{size: size}} -> size
+      _ -> nil
+    end
   end
 
   defp determine_nfo_filepath(media_item, parsed_json) do

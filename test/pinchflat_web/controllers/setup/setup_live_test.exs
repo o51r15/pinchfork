@@ -18,7 +18,7 @@ defmodule PinchflatWeb.Setup.SetupLiveTest do
 
     assert html =~ "Storage check"
     assert html =~ "Downloads folder"
-    assert html =~ "Writable"
+    assert html =~ "Pinchfork can save to all of its folders"
   end
 
   test "an unknown step goes back to the first step", %{conn: conn} do

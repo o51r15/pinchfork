@@ -67,7 +67,7 @@ defmodule Pinchflat.Podcasts.PodcastHelpers do
     source_with_preloads
     |> get_images_by_preference(media_items)
     |> Enum.reject(&is_nil(&1))
-    |> Enum.find(&File.exists?/1)
+    |> Enum.find(&(&1 && File.exists?(&1)))
     |> case do
       nil -> {:error, :no_suitable_image}
       filepath -> {:ok, filepath}

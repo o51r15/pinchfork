@@ -111,81 +111,30 @@ defmodule Pinchflat.Downloading.MediaRetentionWorkerTest do
     end
   end
 
-  describe "perform/1 when testing source cutoff-based culling" do
-    test "culls media from before the cutoff date" do
+  describe "perform/1 when testing the source's start date" do
+    test "keeps videos from before it that are already downloaded" do
       {_source, old_media_item, new_media_item} = prepare_records_for_source_cutoff_date()
 
       perform_job(MediaRetentionWorker, %{})
 
-      assert File.exists?(new_media_item.media_filepath)
-      refute File.exists?(old_media_item.media_filepath)
-      assert Repo.reload!(new_media_item).media_filepath
-      refute Repo.reload!(old_media_item).media_filepath
+      for media_item <- [old_media_item, new_media_item] do
+        assert File.exists?(media_item.media_filepath)
+        assert Repo.reload!(media_item).media_filepath
+        refute Repo.reload!(media_item).culled_at
+      end
     end
+  end
 
-    # NOTE: Since this is a date and not a datetime, we can't add logic to have to-the-minute
-    # comparison like we can with retention periods. We can only compare to the day.
-    test "doesn't cull media from on or after the cutoff date" do
-      {_source, old_media_item, new_media_item} = prepare_records_for_source_cutoff_date(2)
-
-      Media.update_media_item(old_media_item, %{uploaded_at: now_minus(2, :days)})
-      Media.update_media_item(new_media_item, %{uploaded_at: now_minus(1, :day)})
+  describe "perform/1 when the downloads folder can't be reached" do
+    test "removes nothing" do
+      {_source, old_media_item, _new} = prepare_records_for_retention_date()
+      media_directory = Application.get_env(:pinchflat, :media_directory)
+      on_exit(fn -> Application.put_env(:pinchflat, :media_directory, media_directory) end)
+      Application.put_env(:pinchflat, :media_directory, "/not/mounted")
 
       perform_job(MediaRetentionWorker, %{})
 
-      assert File.exists?(new_media_item.media_filepath)
-      assert File.exists?(old_media_item.media_filepath)
-      assert Repo.reload!(new_media_item).media_filepath
       assert Repo.reload!(old_media_item).media_filepath
-
-      refute Repo.reload!(new_media_item).culled_at
-      refute Repo.reload!(old_media_item).culled_at
-    end
-
-    test "sets culled_at but not prevent_download" do
-      {_source, old_media_item, new_media_item} = prepare_records_for_source_cutoff_date()
-
-      perform_job(MediaRetentionWorker, %{})
-
-      refute Repo.reload!(new_media_item).culled_at
-      assert Repo.reload!(old_media_item).culled_at
-      refute Repo.reload!(new_media_item).prevent_download
-      refute Repo.reload!(old_media_item).prevent_download
-    end
-
-    test "doesn't cull media if the source doesn't have a cutoff date" do
-      {_source, old_media_item, new_media_item} = prepare_records_for_source_cutoff_date(nil)
-
-      perform_job(MediaRetentionWorker, %{})
-
-      assert File.exists?(new_media_item.media_filepath)
-      assert File.exists?(old_media_item.media_filepath)
-      assert Repo.reload!(new_media_item).media_filepath
-      assert Repo.reload!(old_media_item).media_filepath
-
-      refute Repo.reload!(new_media_item).culled_at
-      refute Repo.reload!(old_media_item).culled_at
-    end
-
-    test "doesn't cull media items that have prevent_culling set" do
-      {_source, old_media_item, _new_media_item} = prepare_records_for_source_cutoff_date()
-
-      Media.update_media_item(old_media_item, %{prevent_culling: true})
-
-      perform_job(MediaRetentionWorker, %{})
-
-      assert File.exists?(old_media_item.media_filepath)
-      assert Repo.reload!(old_media_item).media_filepath
-      refute Repo.reload!(old_media_item).culled_at
-    end
-
-    test "doesn't cull if the media item has no media_filepath" do
-      {_source, old_media_item, _new_media_item} = prepare_records_for_source_cutoff_date()
-
-      Media.update_media_item(old_media_item, %{media_filepath: nil})
-
-      perform_job(MediaRetentionWorker, %{})
-
       refute Repo.reload!(old_media_item).culled_at
     end
   end

@@ -4,7 +4,9 @@ defmodule Pinchflat.Health do
   downloads go, and whether the PO token server answers.
   """
 
+  alias Pinchflat.Backups
   alias Pinchflat.YtDlp.PoTokenServer
+  alias Pinchflat.Utils.FilesystemUtils
 
   @doc """
   Free space where downloads go, from `df`. nil when it can't be read.
@@ -28,6 +30,90 @@ defmodule Pinchflat.Health do
   rescue
     _ -> nil
   end
+
+  @doc """
+  The folders Pinchfork depends on, and whether each one works: it can be written to, and it's a
+  real folder on the computer rather than one inside the container, where everything would be
+  lost at the next update. The setup wizard and the Status page show these.
+
+  Options replace the check for a mount (for tests): `:outside_container?` (fn of a path).
+
+  Returns [%{key: atom(), name: binary(), path: binary(), state: :ok | :warn | :bad,
+  result: binary(), advice: binary() | nil}]
+  """
+  def folder_checks(opts \\ []) do
+    outside? = Keyword.get(opts, :outside_container?, &outside_container?/1)
+    config = fn key -> Application.get_env(:pinchflat, key) end
+
+    [
+      {:downloads, "Downloads folder", config.(:media_directory), [config.(:media_directory)], :bad,
+       "Videos would be saved inside the container and lost the next time Pinchfork is updated."},
+      {:config, "Settings folder", Path.dirname(config.(:extras_directory)),
+       [config.(:extras_directory), config.(:metadata_directory)], :bad,
+       "Your cookies, artwork and sign-in would be lost the next time Pinchfork is updated."},
+      {:backups, "Backups folder", Backups.backup_dir(), [Backups.backup_dir()], :warn,
+       "Backups would be lost the next time Pinchfork is updated."}
+    ]
+    |> Enum.map(fn {key, name, path, writable, unmapped_state, consequence} ->
+      base = %{key: key, name: name, path: path}
+
+      case {first_write_error(writable), outside?.(path)} do
+        {nil, false} ->
+          Map.merge(base, %{
+            state: unmapped_state,
+            result: "Not connected to a folder",
+            advice: "#{consequence} Connect a folder on your computer to #{path} in your Docker setup, then restart."
+          })
+
+        {nil, _} ->
+          Map.merge(base, %{state: :ok, result: free_text(path), advice: nil})
+
+        {error, _} ->
+          Map.merge(base, %{state: :bad, result: "Can't write to it", advice: write_advice(error, path)})
+      end
+    end)
+  end
+
+  # Only asked of the real image: the dev container keeps everything inside itself
+  defp outside_container?(path) do
+    if Application.get_env(:pinchflat, :env) == :prod, do: FilesystemUtils.outside_container?(path)
+  end
+
+  defp first_write_error(paths) do
+    Enum.find_value(paths, fn path ->
+      test_file = Path.join(path, ".pinchfork-write-test")
+
+      case FilesystemUtils.write_p(test_file, "") do
+        :ok ->
+          File.rm(test_file)
+          nil
+
+        {:error, reason} ->
+          reason
+      end
+    end)
+  end
+
+  defp free_text(path) do
+    case disk_usage(path) do
+      %{free: free} -> "#{human_size(free)} free"
+      _ -> "Ready"
+    end
+  end
+
+  defp write_advice(:enospc, _path), do: "The disk is full. Free up some space, then check again."
+
+  defp write_advice(:erofs, path),
+    do: "The folder connected to #{path} is read-only. Allow writing to it in your Docker setup, then restart."
+
+  defp write_advice(_reason, path) do
+    "Pinchfork isn't allowed to write to the folder connected to #{path}. Change the folder's permissions, " <>
+      "or run Pinchfork as the user that owns it, then restart."
+  end
+
+  defp human_size(bytes) when bytes >= 1_000_000_000_000, do: "#{Float.round(bytes / 1_000_000_000_000, 1)} TB"
+  defp human_size(bytes) when bytes >= 1_000_000_000, do: "#{Float.round(bytes / 1_000_000_000, 1)} GB"
+  defp human_size(bytes), do: "#{div(bytes, 1_000_000)} MB"
 
   @doc """
   Under 5% or 20 GB free is :bad; under 15% is :warn.

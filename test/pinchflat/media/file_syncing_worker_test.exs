@@ -33,5 +33,30 @@ defmodule Pinchflat.Media.FileSyncingWorkerTest do
 
       refute updated_media_item.media_filepath
     end
+
+    test "changes nothing when the downloads folder is gone" do
+      source = source_fixture()
+      media_item = media_item_with_attachments(%{source_id: source.id})
+      media_directory = Application.get_env(:pinchflat, :media_directory)
+      on_exit(fn -> Application.put_env(:pinchflat, :media_directory, media_directory) end)
+      Application.put_env(:pinchflat, :media_directory, "/not/mounted")
+
+      assert {:cancel, _} = perform_job(FileSyncingWorker, %{"id" => source.id, "confirmed" => true})
+      assert Repo.reload!(media_item).media_filepath
+    end
+
+    test "changes nothing when most files are missing, until that's confirmed" do
+      source = source_fixture()
+      items = for n <- 1..4, do: media_item_fixture(%{media_filepath: "/tmp/gone_#{n}.mp4", source_id: source.id})
+      kept = media_item_with_attachments(%{source_id: source.id})
+
+      assert {:cancel, message} = perform_job(FileSyncingWorker, %{"id" => source.id})
+      assert message =~ "4 of 5"
+      assert Enum.all?(items, &Repo.reload!(&1).media_filepath)
+
+      assert :ok = perform_job(FileSyncingWorker, %{"id" => source.id, "confirmed" => true})
+      refute Enum.any?(items, &Repo.reload!(&1).media_filepath)
+      assert Repo.reload!(kept).media_filepath
+    end
   end
 end

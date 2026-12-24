@@ -51,7 +51,12 @@ grep -q "Welcome to Pinchfork" <<<"$page"
 echo "ok: first-run page"
 
 # yt-dlp exits with an error here (there's no link to download), but lists its plugins first
-plugins="$(docker exec "$ID" yt-dlp -v --plugin-dirs /etc/yt-dlp/plugins 2>&1 || true)"
+# Tried a few times because the app updates yt-dlp just after it starts.
+for _ in $(seq 1 10); do
+  plugins="$(docker exec "$ID" yt-dlp -v --plugin-dirs /etc/yt-dlp/plugins 2>&1 || true)"
+  if grep -qi "bgutil" <<<"$plugins"; then break; fi
+  sleep 3
+done
 grep -qi "bgutil" <<<"$plugins" || { echo "$plugins"; exit 1; }
 echo "ok: PO token plugin loads"
 

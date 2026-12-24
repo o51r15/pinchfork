@@ -2,6 +2,39 @@
   <.icon name="hero-arrow-left" class="h-4 w-4" /> Sources
 </.link>
 
+<section
+  :if={@confirm_sync}
+  id="confirm-sync"
+  role="alert"
+  class="mb-4 rounded-xl border border-warn/40 bg-warn/10 px-5 py-4 text-sm leading-6 text-fg"
+>
+  <h2 class="text-base font-semibold">
+    {@confirm_sync.missing} of {@confirm_sync.downloaded} videos can't be found on disk
+  </h2>
+  <p class="mt-1">
+    Nothing has been changed. If your drive or NAS is disconnected, reconnect it and check again.
+  </p>
+  <p class="mt-1">
+    If you deleted these files yourself, you can mark them as not downloaded. Pinchfork then downloads
+    the ones this source still wants.
+  </p>
+  <div class="mt-3 flex flex-wrap gap-2">
+    <.link
+      href={~p"/sources/#{@source}"}
+      class="inline-flex h-9 items-center rounded-lg bg-accent px-3.5 text-sm font-semibold text-onaccent hover:opacity-90"
+    >
+      Leave everything as it is
+    </.link>
+    <.link
+      href={~p"/sources/#{@source}/sync_files_on_disk?confirmed=true"}
+      method="post"
+      class="inline-flex h-9 items-center rounded-lg border border-line bg-surface px-3.5 text-sm font-semibold text-fg hover:bg-surface-2"
+    >
+      I deleted them, mark as not downloaded
+    </.link>
+  </div>
+</section>
+
 <%!-- Header: fanart banner, poster, title and the main actions --%>
 <%!-- No overflow-hidden on the card: it would clip the More menu. Only the banner is clipped. --%>
 <section class="pf-card relative z-20" id="source-header">
@@ -114,7 +147,7 @@
           <.link
             href={~p"/sources/#{@source}/sync_files_on_disk"}
             method="post"
-            data-confirm="Check which downloaded files are still on disk? Missing ones are marked as not downloaded."
+            data-confirm="Check which downloaded files are still on disk? Missing ones are marked as not downloaded, and downloaded again if this source still wants them."
             role="menuitem"
             class={menu_item_class()}
           >

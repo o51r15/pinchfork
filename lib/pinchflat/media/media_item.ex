@@ -39,6 +39,7 @@ defmodule Pinchflat.Media.MediaItem do
     :thumbnail_filepath,
     :metadata_filepath,
     :nfo_filepath,
+    :missing_filepaths,
     :last_error,
     # These are user or system controlled fields
     :prevent_download,
@@ -84,6 +85,8 @@ defmodule Pinchflat.Media.MediaItem do
     field :media_filepath, :string
     field :media_size_bytes, :integer
     field :thumbnail_filepath, :string
+    # Set by FileSyncing when files went missing, by attribute name
+    field :missing_filepaths, :map
     field :metadata_filepath, :string
     field :nfo_filepath, :string
     # This is an array of [iso-2 language, filepath] pairs. Probably could

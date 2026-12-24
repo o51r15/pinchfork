@@ -65,7 +65,66 @@ defmodule Pinchflat.Media.FileSyncingTest do
     end
   end
 
+  describe "repair_all/0" do
+    test "corrects converted videos and missing sizes, and leaves missing files alone" do
+      converted = media_item_with_attachments()
+      new_name = Path.rootname(converted.media_filepath) <> ".mkv"
+      File.rename!(converted.media_filepath, new_name)
+      unsized = media_item_with_attachments(%{media_size_bytes: nil})
+      gone = media_item_fixture(%{media_filepath: "/tmp/gone.mp4"})
+
+      assert FileSyncing.repair_all() == 2
+      assert Repo.reload!(converted).media_filepath == new_name
+      assert Repo.reload!(unsized).media_size_bytes > 0
+      assert Repo.reload!(gone).media_filepath == "/tmp/gone.mp4"
+
+      assert FileSyncing.repair_all() == 0
+    end
+  end
+
   describe "sync_file_presence_on_disk/1" do
+    test "matches files up again when they come back" do
+      media_item = media_item_with_attachments()
+      filepaths = [media_item.media_filepath, media_item.thumbnail_filepath, get_subtitle_filepath(media_item, "en")]
+      Enum.each(filepaths, &File.rename!(&1, &1 <> ".away"))
+
+      assert [gone] = FileSyncing.sync_file_presence_on_disk([media_item])
+      assert {nil, nil, []} = {gone.media_filepath, gone.thumbnail_filepath, gone.subtitle_filepaths}
+
+      # Syncing again while they're still gone doesn't forget them
+      assert [gone] = FileSyncing.sync_file_presence_on_disk([gone])
+
+      Enum.each(filepaths, &File.rename!(&1 <> ".away", &1))
+
+      assert [back] = FileSyncing.sync_file_presence_on_disk([gone])
+      assert back.media_filepath == media_item.media_filepath
+      assert back.thumbnail_filepath == media_item.thumbnail_filepath
+      assert back.subtitle_filepaths == media_item.subtitle_filepaths
+      assert back.missing_filepaths == nil
+    end
+
+    test "finds a video that was converted to another type" do
+      media_item = media_item_with_attachments()
+      converted = Path.rootname(media_item.media_filepath) <> ".mkv"
+      File.rename!(media_item.media_filepath, converted)
+
+      assert [updated] = FileSyncing.sync_file_presence_on_disk([media_item])
+      assert updated.media_filepath == converted
+      assert updated.media_size_bytes == File.stat!(converted).size
+    end
+
+    test "doesn't bring back files that were deleted in the app" do
+      stub(UserScriptRunnerMock, :run, fn _, _ -> {:ok, "", 0} end)
+      media_item = media_item_with_attachments()
+      File.rename!(media_item.media_filepath, media_item.media_filepath <> ".away")
+      [gone] = FileSyncing.sync_file_presence_on_disk([media_item])
+      {:ok, deleted} = Pinchflat.Media.delete_media_files(gone)
+      File.rename!(media_item.media_filepath <> ".away", media_item.media_filepath)
+
+      assert [still_gone] = FileSyncing.sync_file_presence_on_disk([deleted])
+      refute still_gone.media_filepath
+    end
+
     test "removes attributes whose files are missing" do
       media_item = media_item_fixture(%{media_filepath: "/tmp/missing_file.mp4"})
 

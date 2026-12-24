@@ -7,6 +7,7 @@ defmodule PinchflatWeb.Setup.SetupLive do
   use PinchflatWeb, :live_view
 
   alias Pinchflat.Repo
+  alias Pinchflat.Health
   alias Pinchflat.Sources
   alias Pinchflat.Profiles
   alias Pinchflat.Profiles.Presets
@@ -39,7 +40,7 @@ defmodule PinchflatWeb.Setup.SetupLive do
     {:noreply, push_patch(socket, to: ~p"/setup/storage")}
   end
 
-  defp load_step(socket, "storage"), do: assign(socket, :checks, storage_checks())
+  defp load_step(socket, "storage"), do: assign(socket, :checks, Health.folder_checks())
 
   defp load_step(socket, "youtube") do
     assign(socket,
@@ -134,30 +135,29 @@ defmodule PinchflatWeb.Setup.SetupLive do
     ~H"""
     <h1 class="text-[22px] font-semibold tracking-tight text-fg">Storage check</h1>
     <p class="mt-1.5 text-sm leading-6 text-muted">
-      Pinchfork checked the folders it was given in Docker.
+      <%= if Enum.all?(@checks, &(&1.state == :ok)) do %>
+        Pinchfork can save to all of its folders.
+      <% else %>
+        Some of Pinchfork's folders need attention before you start.
+      <% end %>
     </p>
     <ul class="mt-5 flex flex-col gap-2.5">
-      <li :for={check <- @checks} class="flex items-center gap-3 rounded-lg border border-line px-3.5 py-3">
-        <span class={[
-          "grid h-6 w-6 shrink-0 place-items-center rounded-full",
-          if(check.ok, do: "bg-ok/15 text-ok", else: "bg-bad/15 text-bad")
-        ]}>
-          <.icon name={if check.ok, do: "hero-check-mini", else: "hero-x-mark-mini"} class="h-4 w-4" />
-        </span>
-        <div class="min-w-0 flex-1">
-          <div class="text-sm font-medium text-fg">{check.name}</div>
-          <div class="truncate font-mono text-xs text-muted">{check.path}</div>
+      <li :for={check <- @checks} id={"folder-#{check.key}"} class="rounded-lg border border-line px-3.5 py-3">
+        <div class="flex items-center gap-3">
+          <span class={["grid h-6 w-6 shrink-0 place-items-center rounded-full", check_class(check.state)]}>
+            <.icon name={check_icon(check.state)} class="h-4 w-4" />
+          </span>
+          <div class="min-w-0 flex-1">
+            <div class="text-sm font-medium text-fg">{check.name}</div>
+            <div class="truncate font-mono text-xs text-muted">{check.path}</div>
+          </div>
+          <span class="text-right text-[13px] text-muted">{check.result}</span>
         </div>
-        <span class={["text-right text-[13px]", if(check.ok, do: "text-ok", else: "text-bad")]}>
-          {check.result}
-        </span>
+        <p :if={check.advice} class="mt-2 text-[13px] leading-5 text-fg">{check.advice}</p>
       </li>
     </ul>
-    <p :if={Enum.any?(@checks, &(!&1.ok))} class="mt-4 text-[13px] leading-5 text-muted">
-      Fix the folder mapping or permissions in your Docker setup, restart the container, then <.link
-        patch={~p"/setup/storage"}
-        class="text-accent hover:underline"
-      >check again</.link>.
+    <p :if={Enum.any?(@checks, &(&1.state != :ok))} class="mt-4 text-[13px] leading-5 text-muted">
+      Fixed it? <.link patch={~p"/setup/storage"} class="text-accent hover:underline">Check again</.link>
     </p>
     <.step_nav next={~p"/setup/youtube"} />
     """
@@ -360,6 +360,14 @@ defmodule PinchflatWeb.Setup.SetupLive do
 
   # Helpers
 
+  defp check_class(:ok), do: "bg-ok/15 text-ok"
+  defp check_class(:warn), do: "bg-warn/15 text-warn"
+  defp check_class(:bad), do: "bg-bad/15 text-bad"
+
+  defp check_icon(:ok), do: "hero-check-mini"
+  defp check_icon(:warn), do: "hero-exclamation-triangle-mini"
+  defp check_icon(:bad), do: "hero-x-mark-mini"
+
   defp step_index(step), do: Enum.find_index(@steps, &(&1 == step)) + 1
 
   defp download_modes do
@@ -419,47 +427,4 @@ defmodule PinchflatWeb.Setup.SetupLive do
   defp cookies_path do
     Path.join(Application.get_env(:pinchflat, :extras_directory), "cookies.txt")
   end
-
-  defp storage_checks do
-    [
-      {"Downloads folder", Application.get_env(:pinchflat, :media_directory)},
-      {"Metadata folder", Application.get_env(:pinchflat, :metadata_directory)},
-      {"Config folder", Application.get_env(:pinchflat, :extras_directory)}
-    ]
-    |> Enum.reject(fn {_, path} -> is_nil(path) end)
-    |> Enum.map(fn {name, path} -> check_dir(name, path) end)
-  end
-
-  defp check_dir(name, path) do
-    case FilesystemUtils.write_p(Path.join(path, ".pinchfork-write-test"), "") do
-      :ok ->
-        File.rm(Path.join(path, ".pinchfork-write-test"))
-        %{name: name, path: path, ok: true, result: free_space(path) || "Writable"}
-
-      {:error, reason} ->
-        %{name: name, path: path, ok: false, result: "Not writable (#{reason})"}
-    end
-  end
-
-  defp free_space(path) do
-    case System.cmd("df", ["-Pk", path], stderr_to_stdout: true) do
-      {output, 0} ->
-        with [_header, line | _] <- String.split(output, "\n", trim: true),
-             [_, _, _, avail_kb | _] <- String.split(line),
-             {kb, ""} <- Integer.parse(avail_kb) do
-          "Writable · #{human_size(kb * 1024)} free"
-        else
-          _ -> nil
-        end
-
-      _ ->
-        nil
-    end
-  rescue
-    _ -> nil
-  end
-
-  defp human_size(bytes) when bytes >= 1_000_000_000_000, do: "#{Float.round(bytes / 1_000_000_000_000, 1)} TB"
-  defp human_size(bytes) when bytes >= 1_000_000_000, do: "#{Float.round(bytes / 1_000_000_000, 1)} GB"
-  defp human_size(bytes), do: "#{div(bytes, 1_000_000)} MB"
 end

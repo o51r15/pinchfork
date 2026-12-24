@@ -11,7 +11,9 @@ defmodule Pinchflat.Metadata.MediaMetadata do
   alias Pinchflat.Media.MediaItem
 
   @allowed_fields ~w(metadata_filepath thumbnail_filepath)a
-  @required_fields ~w(metadata_filepath thumbnail_filepath)a
+  # The thumbnail is fetched separately and can fail on its own. That mustn't stop a finished
+  # download from being recorded.
+  @required_fields ~w(metadata_filepath)a
 
   schema "media_metadata" do
     field :metadata_filepath, :string

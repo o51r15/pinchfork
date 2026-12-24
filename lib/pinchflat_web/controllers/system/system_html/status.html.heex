@@ -50,6 +50,16 @@
     </.health_row>
 
     <.health_row
+      :for={folder <- Enum.reject(@folders, &(&1.state == :ok))}
+      icon="hero-folder"
+      name={folder.name}
+      state={folder.state}
+      status={folder.result}
+    >
+      {folder.advice}
+    </.health_row>
+
+    <.health_row
       :if={@disk}
       icon="hero-server"
       name="Disk space"

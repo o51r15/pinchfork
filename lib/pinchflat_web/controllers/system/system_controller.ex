@@ -67,6 +67,7 @@ defmodule PinchflatWeb.System.SystemController do
       po_token_status: po_token_status,
       diagnostic_info: diagnostic_info,
       library: library_stats(),
+      folders: Pinchflat.Health.folder_checks(),
       disk: Pinchflat.Health.disk_usage(Application.get_env(:pinchflat, :media_directory))
     )
   end

@@ -39,6 +39,31 @@ defmodule Pinchflat.Utils.FilesystemUtils do
   end
 
   @doc """
+  Whether a folder lives outside the container: it, or a folder above it, is a mount from the
+  host. If not, what's in it is lost when the container is updated or recreated.
+
+  Returns true | false | nil (can't tell, or not running in a container)
+  """
+  def outside_container?(directory, mountinfo_path \\ "/proc/self/mountinfo", marker_path \\ "/.dockerenv") do
+    with true <- File.exists?(marker_path),
+         {:ok, contents} <- File.read(mountinfo_path) do
+      # The 5th field of each line is the mount point. Spaces in it are written as \\040
+      mount_points =
+        contents
+        |> String.split("\n", trim: true)
+        |> Enum.map(&(&1 |> String.split(" ") |> Enum.at(4, "") |> String.replace("\\040", " ")))
+
+      directory
+      |> Path.expand()
+      |> Stream.iterate(&Path.dirname/1)
+      |> Enum.take_while(&(&1 != "/"))
+      |> Enum.any?(&(&1 in mount_points))
+    else
+      _ -> nil
+    end
+  end
+
+  @doc """
   Generates a temporary file and returns its path. The file is empty and has the given type.
   Generates all the directories in the path if they don't exist.
 
