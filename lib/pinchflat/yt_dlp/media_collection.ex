@@ -21,6 +21,7 @@ defmodule Pinchflat.YtDlp.MediaCollection do
     - :use_cookies - whether or not to use user-provided cookies when fetching the media details
     - :partial_ok - if true, a run where yt-dlp hit errors but still found media returns
       {:partial, [map()], error_output} rather than an error (see CommandRunner)
+    - :skip_sleep_interval - don't pause between requests (see CommandRunner)
 
   `url` can be one URL or a list of them (e.g. a channel's tabs).
 
@@ -36,7 +37,7 @@ defmodule Pinchflat.YtDlp.MediaCollection do
     output_filepath = FilesystemUtils.generate_metadata_tmpfile(:json)
     file_listener_handler = Keyword.get(addl_opts, :file_listener_handler, false)
     runner_opts = [output_filepath: output_filepath, use_cookies: use_cookies]
-    runner_opts = if addl_opts[:partial_ok], do: runner_opts ++ [partial_ok: true], else: runner_opts
+    runner_opts = runner_opts ++ Keyword.take(addl_opts, [:partial_ok, :skip_sleep_interval])
     action = :get_media_attributes_for_collection
 
     if file_listener_handler do

@@ -97,7 +97,7 @@ defmodule Pinchflat.Metadata.SourceMetadataStorageWorker do
   defp determine_series_directory(source) do
     output_path = DownloadOptionBuilder.build_output_path_for(source)
     runner_opts = [output: output_path]
-    addl_opts = [use_cookies: Sources.use_cookies?(source, :metadata)]
+    addl_opts = [use_cookies: Sources.use_cookies?(source, :metadata), skip_sleep_interval: first_time?(source)]
     {:ok, %{filepath: filepath}} = MediaCollection.get_source_details(source.original_url, runner_opts, addl_opts)
 
     case MetadataFileHelpers.series_directory_from_media_filepath(filepath) do
@@ -129,8 +129,14 @@ defmodule Pinchflat.Metadata.SourceMetadataStorageWorker do
         base_opts ++ [:write_thumbnail, playlist_items: 1]
       end
 
-    MediaCollection.get_source_metadata(source.original_url, opts, use_cookies: should_use_cookies)
+    MediaCollection.get_source_metadata(source.original_url, opts,
+      use_cookies: should_use_cookies,
+      skip_sleep_interval: first_time?(source)
+    )
   end
+
+  # Someone who's just added a source is looking at its page, so its artwork doesn't wait
+  defp first_time?(source), do: is_nil(source.metadata)
 
   defp tmp_directory do
     Application.get_env(:pinchflat, :tmpfile_directory)

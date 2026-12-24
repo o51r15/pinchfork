@@ -5,6 +5,8 @@ defmodule Pinchflat.Downloading.MediaDownloader do
   to download the media with the desired options.
   """
 
+  import Ecto.Query, only: [from: 2]
+
   require Logger
 
   alias Pinchflat.Repo
@@ -204,10 +206,13 @@ defmodule Pinchflat.Downloading.MediaDownloader do
     runner_opts = [
       output_filepath: output_filepath,
       use_cookies: should_use_cookies,
-      on_progress: &Progress.update(item_with_preloads.id, &1)
+      on_progress: &Progress.update(item_with_preloads.id, &1),
+      skip_sleep_interval: first_of_source?(item_with_preloads)
     ]
 
-    case {YtDlpMedia.get_downloadable_status(url, use_cookies: should_use_cookies), should_use_cookies} do
+    status_opts = Keyword.take(runner_opts, [:use_cookies, :skip_sleep_interval])
+
+    case {YtDlpMedia.get_downloadable_status(url, status_opts), should_use_cookies} do
       {{:ok, :downloadable}, _} ->
         YtDlpMedia.download(url, options, runner_opts)
 
@@ -228,6 +233,15 @@ defmodule Pinchflat.Downloading.MediaDownloader do
         err
     end
   end
+
+  # The first video of a new source doesn't wait between requests, so there's something to see
+  # (and a sign that it all works) within a minute or so. Everything after it is paced.
+  defp first_of_source?(%{last_error: nil, source: source}) do
+    is_nil(source.last_indexed_at) and
+      not Repo.exists?(from(mi in MediaItem, where: mi.source_id == ^source.id and not is_nil(mi.media_downloaded_at)))
+  end
+
+  defp first_of_source?(_media_item), do: false
 
   defp maybe_retry_with_cookies(url, item_with_preloads, output_filepath, override_opts, err) do
     {:error, message, _} = err

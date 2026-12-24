@@ -236,6 +236,7 @@ defmodule Pinchflat.SlowIndexing.MediaCollectionIndexingWorkerTest do
   describe "perform/1 when testing apprise notifications" do
     setup do
       Settings.set(apprise_server: "server_1")
+      Settings.set(extractor_sleep_interval_seconds: 0)
 
       :ok
     end

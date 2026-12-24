@@ -294,7 +294,7 @@ defmodule PinchflatWeb.Setup.SetupLive do
       <h1 class="mt-4 text-[22px] font-semibold tracking-tight text-fg">You're all set</h1>
       <p class="mt-1.5 max-w-sm text-sm leading-6 text-muted">
         <%= if @source_count > 0 do %>
-          Pinchfork is looking for videos now. The first ones appear within a few minutes, and it carries on in the
+          Pinchfork is looking for videos now. The first ones appear in a minute or two, and it carries on in the
           background, so you can close this page.
         <% else %>
           Add a channel or playlist from the Sources page whenever you're ready.

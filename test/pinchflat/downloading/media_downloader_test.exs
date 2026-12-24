@@ -314,10 +314,10 @@ defmodule Pinchflat.Downloading.MediaDownloaderTest do
   describe "download_for_media_item/3 when testing cookie retries" do
     test "retries with cookies if we think it would help and the source allows" do
       expect(YtDlpRunnerMock, :run, 4, fn
-        _url, :get_downloadable_status, _opts, _ot, [use_cookies: false] ->
+        _url, :get_downloadable_status, _opts, _ot, [use_cookies: false, skip_sleep_interval: _] ->
           {:error, "Sign in to confirm your age", 1}
 
-        _url, :get_downloadable_status, _opts, _ot, [use_cookies: true] ->
+        _url, :get_downloadable_status, _opts, _ot, [use_cookies: true, skip_sleep_interval: _] ->
           {:ok, "{}"}
 
         _url, :download, _opts, _ot, addl ->
@@ -336,7 +336,7 @@ defmodule Pinchflat.Downloading.MediaDownloaderTest do
 
     test "does not retry with cookies if we don't think it would help even the source allows" do
       expect(YtDlpRunnerMock, :run, 1, fn
-        _url, :get_downloadable_status, _opts, _ot, [use_cookies: false] ->
+        _url, :get_downloadable_status, _opts, _ot, [use_cookies: false, skip_sleep_interval: _] ->
           {:error, "Some other error", 1}
       end)
 
@@ -348,7 +348,7 @@ defmodule Pinchflat.Downloading.MediaDownloaderTest do
 
     test "does not retry with cookies even if we think it would help but source doesn't allow" do
       expect(YtDlpRunnerMock, :run, 1, fn
-        _url, :get_downloadable_status, _opts, _ot, [use_cookies: false] ->
+        _url, :get_downloadable_status, _opts, _ot, [use_cookies: false, skip_sleep_interval: _] ->
           {:error, "Sign in to confirm your age", 1}
       end)
 
@@ -361,7 +361,7 @@ defmodule Pinchflat.Downloading.MediaDownloaderTest do
 
     test "does not retry with cookies if cookies were already used" do
       expect(YtDlpRunnerMock, :run, 1, fn
-        _url, :get_downloadable_status, _opts, _ot, [use_cookies: true] ->
+        _url, :get_downloadable_status, _opts, _ot, [use_cookies: true, skip_sleep_interval: _] ->
           {:error, "This video is available to this channel's members", 1}
       end)
 

@@ -1,3 +1,16 @@
-<section>
-  <h2 class="text-title-md2 font-bold text-white">404 (not found)</h2>
-</section>
+<div class="pf-card">
+  <.empty_state
+    icon="hero-magnifying-glass"
+    title="404 (not found)"
+    description="There's nothing at this address. It may have been deleted since you last looked."
+  >
+    <:actions>
+      <.link
+        href={~p"/sources"}
+        class="inline-flex h-9 items-center rounded-lg bg-accent px-3.5 text-sm font-semibold text-onaccent hover:opacity-90"
+      >
+        Go to Sources
+      </.link>
+    </:actions>
+  </.empty_state>
+</div>

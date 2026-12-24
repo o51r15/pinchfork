@@ -69,20 +69,6 @@
             else: "First check not finished yet"}
         </span>
       </div>
-      <p
-        :if={
-          is_nil(@source.last_indexed_at) and @source.collection_type == :channel and
-            is_nil(@source.download_cutoff_date)
-        }
-        id="first-scan-note"
-        class="mt-2 flex max-w-2xl gap-2 text-xs leading-5 text-muted"
-      >
-        <.icon name="hero-exclamation-triangle-mini" class="mt-0.5 h-4 w-4 shrink-0 text-warn" />
-        <span>
-          With no start date, the first check reads every video on the channel, which can take hours or days for a big one.
-          It picks up where it left off if it's interrupted. Set a start date in Edit to stop it sooner.
-        </span>
-      </p>
     </div>
 
     <div class="flex flex-wrap items-center gap-2 pb-0.5" id="source-actions">
@@ -190,6 +176,20 @@
         </div>
       </div>
     </div>
+    <p
+      :if={
+        is_nil(@source.last_indexed_at) and @source.collection_type == :channel and
+          is_nil(@source.download_cutoff_date)
+      }
+      id="first-scan-note"
+      class="flex w-full gap-2 text-xs leading-5 text-muted"
+    >
+      <.icon name="hero-exclamation-triangle-mini" class="mt-0.5 h-4 w-4 shrink-0 text-warn" />
+      <span>
+        With no start date, the first check reads every video on the channel, which can take hours or days for a big one.
+        It picks up where it left off if it's interrupted. Set a start date in Edit to stop it sooner.
+      </span>
+    </p>
   </div>
 </section>
 

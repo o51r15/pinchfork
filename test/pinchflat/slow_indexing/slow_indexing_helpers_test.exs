@@ -7,6 +7,7 @@ defmodule Pinchflat.SlowIndexing.SlowIndexingHelpersTest do
   import Pinchflat.ProfilesFixtures
 
   alias Pinchflat.Tasks
+  alias Pinchflat.Settings
   alias Pinchflat.Tasks.Task
   alias Pinchflat.Media.MediaItem
   alias Pinchflat.FastIndexing.FastIndexingWorker
@@ -15,7 +16,47 @@ defmodule Pinchflat.SlowIndexing.SlowIndexingHelpersTest do
   alias Pinchflat.SlowIndexing.MediaCollectionIndexingWorker
 
   setup do
+    # With a pause, a new source gets a quick first look on top. That has its own tests.
+    Settings.set(extractor_sleep_interval_seconds: 0)
+
     {:ok, %{source: source_fixture()}}
+  end
+
+  describe "a new source's first look" do
+    setup do
+      Settings.set(extractor_sleep_interval_seconds: 60)
+      :ok
+    end
+
+    test "reads the newest few without the pause, then everything at the usual pace", %{source: source} do
+      expect(YtDlpRunnerMock, :run, fn url, :get_media_attributes_for_collection, opts, _ot, addl_opts ->
+        assert is_binary(url)
+        assert opts[:playlist_end] == 3
+        assert addl_opts[:skip_sleep_interval]
+        {:ok, source_attributes_return_fixture()}
+      end)
+
+      expect(YtDlpRunnerMock, :run, fn _url, :get_media_attributes_for_collection, opts, _ot, addl_opts ->
+        # What the first look found is already here, waiting to be downloaded
+        assert [_, _, _] = all_enqueued(worker: MediaDownloadWorker)
+        refute Enum.any?(opts, &match?({:playlist_end, _}, &1))
+        refute addl_opts[:skip_sleep_interval]
+        {:ok, source_attributes_return_fixture()}
+      end)
+
+      SlowIndexingHelpers.index_and_enqueue_download_for_media_items(source)
+      assert [_, _, _] = Repo.all(MediaItem)
+    end
+
+    test "isn't repeated once there are videos", %{source: source} do
+      media_item_fixture(source_id: source.id)
+
+      expect(YtDlpRunnerMock, :run, 1, fn _url, :get_media_attributes_for_collection, _opts, _ot, _addl_opts ->
+        {:ok, source_attributes_return_fixture()}
+      end)
+
+      SlowIndexingHelpers.index_and_enqueue_download_for_media_items(source)
+    end
   end
 
   describe "kickoff_indexing_task/3" do

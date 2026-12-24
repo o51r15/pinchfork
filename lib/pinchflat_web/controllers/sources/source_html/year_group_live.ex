@@ -35,7 +35,7 @@ defmodule PinchflatWeb.Sources.YearGroupLive do
           <.empty_state
             icon="hero-magnifying-glass"
             title="Looking for videos"
-            description={"The first ones show up here within a few minutes, without reloading the page.#{pause_text(@pause)}"}
+            description={"The first ones show up here in a minute or two, without reloading the page.#{pause_text(@pause)}"}
           />
         <% {:all_skipped, count, reasons} -> %>
           <.empty_state
@@ -621,7 +621,7 @@ defmodule PinchflatWeb.Sources.YearGroupLive do
   # ---------------------------------------------------------------------------
 
   defp pause_text(pause) when pause >= 30 do
-    " Pinchfork waits about #{if pause in 50..70, do: "a minute", else: "#{pause} seconds"} between requests, so YouTube doesn't block you."
+    " After those it goes slower, with about #{if pause in 50..70, do: "a minute", else: "#{pause} seconds"} between requests, so YouTube doesn't block you."
   end
 
   defp pause_text(_), do: ""

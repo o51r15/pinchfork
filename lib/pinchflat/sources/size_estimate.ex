@@ -17,6 +17,9 @@ defmodule Pinchflat.Sources.SizeEstimate do
     "audio" => 0.016
   }
 
+  # What yt-dlp asks YouTube for each video it looks at, measured with a 60-second pause
+  @requests_per_video 4
+
   @doc """
   Rounded so that it reads as the estimate it is.
 
@@ -38,7 +41,7 @@ defmodule Pinchflat.Sources.SizeEstimate do
   Returns hours :: integer() | nil when it's less than an hour
   """
   def hours(count, pause_seconds) do
-    hours = round(count * (4 + pause_seconds * 1.5) / 3600)
+    hours = round(count * (4 + @requests_per_video * pause_seconds) / 3600)
 
     if hours >= 1, do: hours
   end

@@ -13,6 +13,7 @@ defmodule Pinchflat.SlowIndexing.SlowIndexingHelpers do
   alias Pinchflat.Media
   alias Pinchflat.Tasks
   alias Pinchflat.Sources
+  alias Pinchflat.Settings
   alias Pinchflat.Sources.Source
   alias Pinchflat.Media.MediaItem
   alias Pinchflat.Media.AvailabilityPolicy
@@ -25,6 +26,10 @@ defmodule Pinchflat.SlowIndexing.SlowIndexingHelpers do
   alias Pinchflat.SlowIndexing.MediaCollectionIndexingWorker
 
   alias Pinchflat.YtDlp.Media, as: YtDlpMedia
+
+  # Seconds between requests
+  @long_pause 10
+  @first_look_videos 3
 
   @doc """
   Kills old indexing tasks and starts a new task to index the media collection.
@@ -95,6 +100,8 @@ defmodule Pinchflat.SlowIndexing.SlowIndexingHelpers do
     # The media_profile is needed to determine the quality options to _then_ determine a more
     # accurate predicted filepath
     source = Repo.preload(source, [:media_profile])
+    take_first_look(source)
+
     # See the method definition below for more info on how file watchers work
     # (important reading if you're not familiar with it)
     {media_attributes, finished?} =
@@ -126,6 +133,32 @@ defmodule Pinchflat.SlowIndexing.SlowIndexingHelpers do
     DownloadingHelpers.enqueue_pending_download_tasks(source)
 
     result
+  end
+
+  # With a long pause between requests, it takes many minutes before a new source shows its first
+  # video, and someone who's just added one is watching. So its newest few are read without the
+  # pause. The index that follows is paced as usual and skips what's already here.
+  defp take_first_look(source) do
+    if is_nil(source.last_indexed_at) and Settings.get!(:extractor_sleep_interval_seconds) >= @long_pause and
+         known_media_ids(source) == [] do
+      result =
+        source
+        |> IndexPlan.urls()
+        |> List.first()
+        |> MediaCollection.get_media_attributes_for_collection(
+          base_options(source) ++ [playlist_end: @first_look_videos],
+          use_cookies: Sources.use_cookies?(source, :indexing),
+          partial_ok: true,
+          skip_sleep_interval: true
+        )
+
+      case result do
+        {:ok, found} -> Enum.each(found, &create_media_item_and_enqueue_download(source, &1))
+        {:partial, found, _errors} -> Enum.each(found, &create_media_item_and_enqueue_download(source, &1))
+        # The index itself runs into the same thing and deals with it
+        _error -> :ok
+      end
+    end
   end
 
   # yt-dlp errors that mean it was cut off (blocked, rate limited, network), so the
@@ -192,11 +225,7 @@ defmodule Pinchflat.SlowIndexing.SlowIndexingHelpers do
     urls = IndexPlan.urls(source)
 
     command_opts =
-      [output: DownloadOptionBuilder.build_output_path_for(source)] ++
-        DownloadOptionBuilder.build_quality_options_for(source) ++
-        build_download_archive_options(source, was_forced) ++
-        IndexPlan.read_options(source) ++
-        break_per_input_options(urls)
+      base_options(source) ++ build_download_archive_options(source, was_forced) ++ break_per_input_options(urls)
 
     runner_opts = [file_listener_handler: handler, use_cookies: should_use_cookies, partial_ok: true]
     url_arg = if length(urls) == 1, do: hd(urls), else: urls
@@ -205,6 +234,11 @@ defmodule Pinchflat.SlowIndexing.SlowIndexingHelpers do
     FileFollowerServer.stop(pid)
 
     result
+  end
+
+  defp base_options(source) do
+    [output: DownloadOptionBuilder.build_output_path_for(source)] ++
+      DownloadOptionBuilder.build_quality_options_for(source) ++ IndexPlan.read_options(source)
   end
 
   defp setup_file_follower_watcher(pid, filepath, source) do

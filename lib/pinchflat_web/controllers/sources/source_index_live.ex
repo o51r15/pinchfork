@@ -184,7 +184,12 @@ defmodule PinchflatWeb.Sources.SourceIndexLive do
         <% counts = Map.get(@counts_by_source, source.id, %{total: 0, downloaded: 0, wanted: 0}) %>
         <% pct = if counts.wanted > 0, do: min(round(counts.downloaded / counts.wanted * 100), 100), else: 0 %>
         <div class="group pf-card flex flex-col overflow-hidden transition-colors hover:border-accent/60">
-          <.link href={~p"/sources/#{source.id}"} class="relative block bg-surface-2" style="aspect-ratio: 2/3;">
+          <.link
+            href={~p"/sources/#{source.id}"}
+            aria-label={source.custom_name}
+            class="relative block bg-surface-2"
+            style="aspect-ratio: 2/3;"
+          >
             <img src={~p"/sources/#{source.id}/poster"} alt="" class="h-full w-full object-cover" loading="lazy" />
             <span :if={!source.download_media} class="pf-chip absolute left-2 top-2 border border-line bg-bg/90 text-muted">
               Unmonitored
