@@ -46,10 +46,13 @@ docker run -d --name "$ID" --network "$ID" -e DATABASE_URL="$DB_URL" "$@" "$IMAG
 wait_healthy
 echo "ok: starts and answers"
 
-docker exec "$ID" curl -fsSL http://localhost:8945/ | grep -q "Welcome to Pinchfork"
+page="$(docker exec "$ID" curl -fsSL http://localhost:8945/)"
+grep -q "Welcome to Pinchfork" <<<"$page"
 echo "ok: first-run page"
 
-docker exec "$ID" yt-dlp -v --plugin-dirs /etc/yt-dlp/plugins 2>&1 | grep -q "bgutil:http"
+# yt-dlp exits with an error here (there's no link to download), but lists its plugins first
+plugins="$(docker exec "$ID" yt-dlp -v --plugin-dirs /etc/yt-dlp/plugins 2>&1 || true)"
+grep -qi "bgutil" <<<"$plugins" || { echo "$plugins"; exit 1; }
 echo "ok: PO token plugin loads"
 
 for tool in ffmpeg ffprobe deno apprise pg_dump pg_restore; do
