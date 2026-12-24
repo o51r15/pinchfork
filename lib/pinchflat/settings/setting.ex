@@ -8,7 +8,6 @@ defmodule Pinchflat.Settings.Setting do
 
   @allowed_fields [
     :onboarding,
-    :pro_enabled,
     :yt_dlp_version,
     :apprise_version,
     :apprise_server,
@@ -21,8 +20,6 @@ defmodule Pinchflat.Settings.Setting do
     :discovery_enabled,
     :discovery_g1_enabled,
     :discovery_g2_enabled,
-    :discovery_g3_enabled,
-    :discovery_g4_enabled,
     :discovery_disabled_clusters,
     :default_client_enabled,
     :default_client,
@@ -38,7 +35,6 @@ defmodule Pinchflat.Settings.Setting do
 
   @required_fields [
     :onboarding,
-    :pro_enabled,
     :video_codec_preference,
     :audio_codec_preference,
     :extractor_sleep_interval_seconds
@@ -46,7 +42,6 @@ defmodule Pinchflat.Settings.Setting do
 
   schema "settings" do
     field :onboarding, :boolean, default: true
-    field :pro_enabled, :boolean, default: false
     field :yt_dlp_version, :string
     field :apprise_version, :string
     field :apprise_server, :string
@@ -65,8 +60,6 @@ defmodule Pinchflat.Settings.Setting do
     field :discovery_enabled, :boolean, default: false
     field :discovery_g1_enabled, :boolean, default: true
     field :discovery_g2_enabled, :boolean, default: true
-    field :discovery_g3_enabled, :boolean, default: true
-    field :discovery_g4_enabled, :boolean, default: true
     field :discovery_disabled_clusters, {:array, :string}, default: []
 
     # Video client for sources that don't choose their own. See Sources.effective_client/2.

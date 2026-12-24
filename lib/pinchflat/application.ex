@@ -23,10 +23,7 @@ defmodule Pinchflat.Application do
       Pinchflat.Boot.PreJobStartupTasks,
       {Oban, Application.fetch_env!(:pinchflat, Oban)},
       Pinchflat.Boot.PostJobStartupTasks,
-      {DNSCluster, query: Application.get_env(:pinchflat, :dns_cluster_query) || :ignore},
       {Phoenix.PubSub, name: Pinchflat.PubSub},
-      # Start the Finch HTTP client for sending emails
-      {Finch, name: Pinchflat.Finch},
       # Short-lived cache for values shown on every page (e.g. the header's running count)
       Pinchflat.Utils.TtlCache,
       Pinchflat.Accounts.LoginThrottle,

@@ -1,3 +1,6 @@
+# Only the tests read XML
+Mix.ensure_application!(:xmerl)
+
 Mox.defmock(YtDlpRunnerMock, for: Pinchflat.YtDlp.YtDlpCommandRunner)
 Application.put_env(:pinchflat, :yt_dlp_runner, YtDlpRunnerMock)
 

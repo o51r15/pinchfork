@@ -101,7 +101,6 @@ if config_env() == :prod do
     metadata_directory: metadata_path,
     extras_directory: extras_path,
     tmpfile_directory: tmpfile_path,
-    dns_cluster_query: System.get_env("DNS_CLUSTER_QUERY"),
     expose_feed_endpoints: expose_feed_endpoints,
     # This is configured in application.ex
     timezone: "UTC",

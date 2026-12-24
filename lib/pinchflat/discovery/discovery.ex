@@ -218,7 +218,7 @@ defmodule Pinchflat.Discovery do
   @doc """
   Returns whether discovery is enabled and which generators are active.
 
-  Returns %{enabled: boolean, generators: %{g1: boolean, g2: boolean, g3: boolean, g4: boolean},
+  Returns %{enabled: boolean, generators: %{g1: boolean, g2: boolean},
             disabled_clusters: [String.t()]}
   """
   def discovery_settings do
@@ -228,15 +228,13 @@ defmodule Pinchflat.Discovery do
           enabled: enabled,
           generators: %{
             g1: get_setting(:discovery_g1_enabled, true),
-            g2: get_setting(:discovery_g2_enabled, true),
-            g3: get_setting(:discovery_g3_enabled, true),
-            g4: get_setting(:discovery_g4_enabled, true)
+            g2: get_setting(:discovery_g2_enabled, true)
           },
           disabled_clusters: get_setting(:discovery_disabled_clusters, []) || []
         }
 
       _ ->
-        %{enabled: false, generators: %{g1: true, g2: true, g3: true, g4: true}, disabled_clusters: []}
+        %{enabled: false, generators: %{g1: true, g2: true}, disabled_clusters: []}
     end
   end
 

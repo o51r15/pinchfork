@@ -99,6 +99,9 @@ jobs:
           DATABASE_URL_OVERRIDE: ' '
         run: tooling/smoke_test.sh pinchfork:smoke -e DB_PASSWORD='p@ss#w/o$r%d' -e DB_HOST=database -e PUID=99 -e PGID=100
 
+      - name: The sample compose file works unedited
+        run: tooling/compose_test.sh pinchfork:smoke
+
       - name: Mistakes are explained
         run: |
           EXPECT_STOP="has to be a whole number" tooling/smoke_test.sh pinchfork:smoke -e POOL_SIZE=ten
