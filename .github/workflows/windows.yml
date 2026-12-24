@@ -66,15 +66,23 @@ jobs:
           mix local.rebar --force
           mix deps.get
 
+      # This machine comes with sh, gzip, curl and more from Git and MSYS. People's PCs don't, so
+      # without them out of the way the tests would pass on things that can't work for users.
       - name: Run migrations and tests
-        shell: bash
+        shell: pwsh
         env:
           MIX_ENV: test
         run: |
+          $env:PATH = ($env:PATH -split ';' | Where-Object { $_ -notmatch '\\(usr|mingw64)\\bin|\\msys64|Strawberry|\\Git\\bin' }) -join ';'
+          # On the same drive as the code, like on a normal PC
+          $env:TEMP = $env:TMP = (New-Item -ItemType Directory "$env:GITHUB_WORKSPACE\..\tmp").FullName
+          foreach ($tool in 'sh', 'bash', 'gzip', 'df') { "${tool}: $((Get-Command $tool -ErrorAction SilentlyContinue).Source)" }
           mix ecto.create
           mix ecto.migrate
-          mix test 2>&1 | tee "$RUNNER_TEMP/test.log" || true
-          elixir tooling/windows/check_tests.exs "$RUNNER_TEMP/test.log"
+          if ($LASTEXITCODE) { throw 'The migrations failed' }
+          mix test 2>&1 | Tee-Object "$env:RUNNER_TEMP\test.log"
+          elixir tooling/windows/check_tests.exs "$env:RUNNER_TEMP\test.log"
+          exit $LASTEXITCODE
 
       - name: Build the release
         shell: bash

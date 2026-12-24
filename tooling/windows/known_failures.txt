@@ -1,5 +1,6 @@
 # Tests that don't pass on Windows yet, by the step of the Windows plan that fixes them.
 # check_tests.exs fails the build when a test outside this list fails, or one on it starts passing.
+# "? " in front: depends on the PC, like whether the user may make symlinks.
 
 # Step 2: the bash process wrapper and .sh test mocks
 test run/2 includes the servers as the first argument (Pinchflat.Lifecycle.Notifications.CommandRunnerTest)
@@ -64,7 +65,7 @@ test download_and_store_thumbnail_for/2 calls yt-dlp with the expected options (
 test download_for_media_item/3 when testing media_item attributes extracts the metadata_filepath (Pinchflat.Downloading.MediaDownloaderTest)
 test download_for_media_item/3 when testing media_item attributes extracts the thumbnail_filepath (Pinchflat.Downloading.MediaDownloaderTest)
 test filepaths_reference_same_file?/2 returns false if the files are different (Pinchflat.Utils.FilesystemUtilsTest)
-test filepaths_reference_same_file?/2 returns true if the files are symlinked (Pinchflat.Utils.FilesystemUtilsTest)
+? test filepaths_reference_same_file?/2 returns true if the files are symlinked (Pinchflat.Utils.FilesystemUtilsTest)
 test index_and_enqueue_download_for_media_items/2 passes the source's download options to the yt-dlp runner (Pinchflat.SlowIndexing.SlowIndexingHelpersTest)
 test index_and_kickoff_downloads/1 passes the source's download options to the yt-dlp runner (Pinchflat.FastIndexing.FastIndexingHelpersTest)
 test parse_for_media_item/1 when testing infojson metadata doesn't freak out if the media has no infojson (Pinchflat.Metadata.MetadataParserTest)

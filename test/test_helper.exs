@@ -14,7 +14,8 @@ Mox.defmock(UserScriptRunnerMock, for: Pinchflat.Lifecycle.UserScripts.UserScrip
 Application.put_env(:pinchflat, :user_script_runner, UserScriptRunnerMock)
 
 # Page snapshots for visual review are opt-in: `mix test --only snapshot`
-ExUnit.start(exclude: [:snapshot])
+# The first render on a busy build machine can take longer than the default 100 ms
+ExUnit.start(exclude: [:snapshot], assert_receive_timeout: 1_000)
 Ecto.Adapters.SQL.Sandbox.mode(Pinchflat.Repo, :manual)
 Faker.start()
 
