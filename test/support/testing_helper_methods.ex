@@ -46,7 +46,10 @@ defmodule Pinchflat.TestingHelperMethods do
         "#{metadata_name}.json"
       ])
 
-    File.read!(json_filepath)
+    # The fixtures were recorded in the dev container, where the project lives in /app
+    json_filepath
+    |> File.read!()
+    |> String.replace("/app/test/", Path.absname("test") <> "/")
   end
 
   def render_parsed_metadata(metadata_name) do
