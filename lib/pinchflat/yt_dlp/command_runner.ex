@@ -147,9 +147,8 @@ defmodule Pinchflat.YtDlp.CommandRunner do
 
   # Adds `--plugin-dirs <@plugin_dir>` ONLY when the directory exists and is non-empty.
   #
-  # Background: the bgutil POT provider plugin is the EXTRACTED contents of
-  # bgutil-ytdlp-pot-provider.zip, laid out as:
-  #   /etc/yt-dlp/plugins/bgutil-ytdlp-pot-provider/yt_dlp_plugins/extractor/*.py  (+ pyproject.toml)
+  # Background: the bgutil POT provider plugin is kept as a zip, which yt-dlp loads directly:
+  #   /etc/yt-dlp/plugins/bgutil-ytdlp-pot-provider.zip
   # It is baked into the image at build time (docker/selfhosted.Dockerfile), so it is present
   # on every pull. The companion bgutil HTTP *sidecar* is what actually mints tokens; the base_url
   # that points the plugin at the sidecar lives in DownloadOptionBuilder (downloads only). With the

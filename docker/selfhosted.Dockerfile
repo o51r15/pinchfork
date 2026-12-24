@@ -141,6 +141,21 @@ WORKDIR "/app"
 RUN mkdir -p /config /downloads /backups /etc/elixir_tzdata_data /etc/yt-dlp/plugins && \ 
   chmod ugo+rw /etc/elixir_tzdata_data /etc/yt-dlp /etc/yt-dlp/plugins /usr/local/bin /usr/local/bin/yt-dlp /backups
 
+# The bgutil yt-dlp plugin, the half that asks the bgutil-provider container for PO tokens.
+# Without it that container can pass its own test while yt-dlp never requests a token.
+# Keep the version the same as the bgutil-provider image tag in the compose files.
+#
+# Leave it zipped: yt-dlp loads plugin zips directly, and unzipping this one straight into
+# the plugin folder gives a layout yt-dlp ignores without an error. The last command fails
+# the build if yt-dlp doesn't list the plugin.
+ARG BGUTIL_PLUGIN_VERSION=1.3.1
+ARG BGUTIL_PLUGIN_SHA256=b8ceec7f76143da172aaf5ebeec0c2d218e5680c063b931586bca48567069b38
+RUN curl -fL "https://github.com/Brainicism/bgutil-ytdlp-pot-provider/releases/download/${BGUTIL_PLUGIN_VERSION}/bgutil-ytdlp-pot-provider.zip" \
+      -o /etc/yt-dlp/plugins/bgutil-ytdlp-pot-provider.zip && \
+    echo "${BGUTIL_PLUGIN_SHA256}  /etc/yt-dlp/plugins/bgutil-ytdlp-pot-provider.zip" | sha256sum -c - && \
+    chmod ugo+r /etc/yt-dlp/plugins/bgutil-ytdlp-pot-provider.zip && \
+    yt-dlp -v --plugin-dirs /etc/yt-dlp/plugins 2>&1 | grep "Plugin directories: .*bgutil-ytdlp-pot-provider.zip"
+
 # set runner ENV
 ENV MIX_ENV="prod"
 ENV PORT=${PORT}
