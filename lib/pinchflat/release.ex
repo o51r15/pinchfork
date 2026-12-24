@@ -100,9 +100,8 @@ defmodule Pinchflat.Release do
       nil ->
         :ok
 
-      {:wait, message} when attempts_left > 0 ->
+      {:wait, _message} when attempts_left > 0 ->
         if attempts_left == 30, do: IO.puts("Waiting for the database to be ready…")
-        _ = message
         Process.sleep(2_000)
         wait_for_database(attempts_left - 1)
 
@@ -111,52 +110,47 @@ defmodule Pinchflat.Release do
     end
   end
 
-  defp database_problem do
-    config = Application.fetch_env!(@app, Pinchflat.Repo)
-    %{host: host, port: port, user: user, db: db} = Env.database()
+  @doc false
+  # Asked with psql, which is in the image for backups: it gives one clear reason, where the
+  # Elixir driver logs a page of its own
+  def database_problem(%{host: host, port: port, user: user, pass: pass, db: db} \\ Env.database()) do
+    args = ["-h", host, "-p", to_string(port), "-U", user, "-d", db, "--no-password", "-Atc", "SELECT 1"]
+    env = [{"PGPASSWORD", pass}, {"PGCONNECT_TIMEOUT", "5"}, {"LC_ALL", "C"}]
+    psql = System.find_executable("psql")
 
-    case connect(config) do
-      :up ->
+    case psql && System.cmd(psql, args, env: env, stderr_to_stdout: true) do
+      nil ->
         nil
 
-      {:error, %{postgres: %{code: code}}} when code in [:invalid_password, :invalid_authorization_specification] ->
-        {:stop,
-         "The database didn't accept the password for the user \"#{user}\".\n\n" <>
-           "The password Pinchfork uses (DB_PASSWORD, or the one inside DATABASE_URL) has to be the same as\n" <>
-           "POSTGRES_PASSWORD on the database container.\n\n" <>
-           "Changed it after the first start? The database keeps the password it was created with, so put\n" <>
-           "the old one back in both places."}
+      {_output, 0} ->
+        nil
 
-      :down ->
-        {:stop, "The database server at #{host} works, but it has no database called \"#{db}\". Check DB_NAME."}
+      {output, _} ->
+        cond do
+          output =~ "authentication failed" or output =~ "no password supplied" ->
+            {:stop,
+             "The database didn't accept the password for the user \"#{user}\".\n\n" <>
+               "The password Pinchfork uses (DB_PASSWORD, or the one inside DATABASE_URL) has to be the same as\n" <>
+               "POSTGRES_PASSWORD on the database container.\n\n" <>
+               "Changed it after the first start? The database keeps the password it was created with, so put\n" <>
+               "the old one back in both places."}
 
-      error ->
-        if inspect(error) =~ "nxdomain" do
-          {:wait,
-           "There's no database server called \"#{host}\".\n\n" <>
-             "Check that the database container is running, that it's on the same Docker network as\n" <>
-             "Pinchfork, and that DB_HOST (or DATABASE_URL) has its name."}
-        else
-          {:wait,
-           "The database at #{host}:#{port} isn't answering.\n\n" <>
-             "Check that the database container is running, and look in its log for the reason if it isn't."}
+          output =~ ~r/database .* does not exist/ ->
+            {:stop, "The database server at #{host} works, but it has no database called \"#{db}\". Check DB_NAME."}
+
+          output =~ "could not translate host name" ->
+            {:wait,
+             "There's no database server called \"#{host}\".\n\n" <>
+               "Check that the database container is running, that it's on the same Docker network as\n" <>
+               "Pinchfork, and that DB_HOST (or DATABASE_URL) has its name."}
+
+          true ->
+            {:wait,
+             "The database at #{host}:#{port} isn't answering.\n\n" <>
+               "Check that the database container is running, and look in its log for the reason if it isn't.\n\n" <>
+               "It said: #{String.trim(output)}"}
         end
     end
-  end
-
-  # Quietly: the driver logs every failed try, which would bury the explanation
-  defp connect(config) do
-    level = Logger.level()
-    Logger.configure(level: :none)
-
-    {:ok, _} = Application.ensure_all_started(:postgrex)
-    {:ok, _} = Application.ensure_all_started(:ecto_sql)
-
-    config
-    |> Keyword.merge(Ecto.Repo.Supervisor.parse_url(config[:url]))
-    |> then(&Ecto.Adapters.Postgres.storage_status(Keyword.put(&1, :maintenance_database, &1[:database])))
-  after
-    Logger.configure(level: Application.get_env(:logger, :level, :info))
   end
 
   # Notification addresses used to be written to the log, passwords and tokens included

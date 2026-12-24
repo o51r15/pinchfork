@@ -53,7 +53,11 @@ defmodule Pinchflat.YtDlp.CommandRunner do
     all_opts = command_opts ++ print_to_file_opts ++ user_configured_opts ++ global_options()
     formatted_command_opts = List.wrap(url) ++ CliUtils.parse_options(all_opts)
 
-    case CliUtils.wrap_cmd(backend_executable(), formatted_command_opts, stderr_to_stdout: true) do
+    # Looking up a single video fails all the time for reasons that are fine (it premieres next
+    # week). Whoever asked knows which, and logs it accordingly.
+    log_opts = if action_name == :get_media_attributes, do: [failure_log_level: :debug], else: []
+
+    case CliUtils.wrap_cmd(backend_executable(), formatted_command_opts, [stderr_to_stdout: true], log_opts) do
       # yt-dlp exit codes:
       #   0 = Everything is successful
       #   100 = yt-dlp must restart for update to complete

@@ -18,6 +18,7 @@ defmodule Pinchflat.Utils.CliUtils do
   Custom options:
     - logging_arg_override: if set, the passed value will be logged in place of
       the actual arguments passed to the command
+    - failure_log_level: the level a failed command is logged at. Defaults to :error
     - hide_in_log: a list of texts to replace with "(hidden)" in the output that's logged
 
   Returns {binary(), integer()}
@@ -31,7 +32,8 @@ defmodule Pinchflat.Utils.CliUtils do
     Logger.info("[command_wrapper]: #{command} called with: #{logging_arg_override}")
 
     {output, status} = System.cmd(wrapper_command, actual_command, command_opts)
-    log_cmd_result(command, logging_arg_override, status, hide(output, Keyword.get(opts, :hide_in_log, [])))
+    logged_output = hide(output, Keyword.get(opts, :hide_in_log, []))
+    log_cmd_result(command, logging_arg_override, status, logged_output, Keyword.get(opts, :failure_log_level, :error))
 
     {output, status}
   end
@@ -81,9 +83,9 @@ defmodule Pinchflat.Utils.CliUtils do
     Enum.reduce(texts, output, &String.replace(&2, &1, "(hidden)"))
   end
 
-  defp log_cmd_result(command, logging_arg_override, status, output) do
+  defp log_cmd_result(command, logging_arg_override, status, output, failure_log_level) do
     log_message = "[command_wrapper]: #{command} called with: #{logging_arg_override} exited: #{status} with: #{output}"
-    log_level = if status == 0, do: :debug, else: :error
+    log_level = if status == 0, do: :debug, else: failure_log_level
 
     Logger.log(log_level, log_message)
   end

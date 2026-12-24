@@ -17,6 +17,7 @@ defmodule Pinchflat.FastIndexing.FastIndexingHelpers do
   alias Pinchflat.Media.AvailabilityPolicy
   alias Pinchflat.FastIndexing.YoutubeRss
   alias Pinchflat.FastIndexing.YoutubeApi
+  alias Pinchflat.FastIndexing.FailedLookup
   alias Pinchflat.Downloading.DownloadingHelpers
   alias Pinchflat.FastIndexing.FastIndexingWorker
   alias Pinchflat.Downloading.DownloadOptionBuilder
@@ -39,6 +40,8 @@ defmodule Pinchflat.FastIndexing.FastIndexingHelpers do
   tasks for any pending media items. See comments in `FastIndexingWorker` for more info on the
   order of operations and how this fits into the indexing process.
 
+  A video that couldn't be looked up is left alone for a while. See `FailedLookup`.
+
   Returns [%MediaItem{}] where each item is a new media item that was created _but not necessarily
   downloaded_.
   """
@@ -47,19 +50,30 @@ defmodule Pinchflat.FastIndexing.FastIndexingHelpers do
     # accurate predicted filepath
     source = Repo.preload(source, [:media_profile])
 
-    {:ok, media_ids} = get_recent_media_ids(source)
+    media_ids =
+      case get_recent_media_ids(source) do
+        {:ok, media_ids} ->
+          media_ids
+
+        {:error, reason} ->
+          Logger.warning("Couldn't check #{source.custom_name} for new videos, trying again later: #{inspect(reason)}")
+          []
+      end
+
     existing_media_items = list_media_items_by_media_id_for(source, media_ids)
-    new_media_ids = media_ids -- Enum.map(existing_media_items, & &1.media_id)
+    known_media_ids = Enum.map(existing_media_items, & &1.media_id) ++ FailedLookup.waiting_media_ids(source)
+    new_media_ids = Enum.reject(media_ids, &(&1 in known_media_ids))
 
     maybe_new_media_items =
       Enum.map(new_media_ids, fn media_id ->
         case create_media_item_from_media_id(source, media_id) do
           {:ok, media_item} ->
+            FailedLookup.clear(source, media_id)
             DownloadingHelpers.kickoff_download_if_pending(media_item, priority: 0)
             media_item
 
           err ->
-            Logger.error("Error creating media item '#{media_id}' from URL: #{inspect(err)}")
+            handle_failed_lookup(source, media_id, err)
             nil
         end
       end)
@@ -69,6 +83,21 @@ defmodule Pinchflat.FastIndexing.FastIndexingHelpers do
     DownloadingHelpers.enqueue_pending_download_tasks(source, priority: 1)
 
     Enum.filter(maybe_new_media_items, & &1)
+  end
+
+  defp handle_failed_lookup(source, media_id, error) do
+    message =
+      case error do
+        {:error, output, _exit_code} when is_binary(output) -> String.trim(output)
+        other -> inspect(other)
+      end
+
+    failure = FailedLookup.record(source, media_id, message)
+    summary = "Couldn't look up video '#{media_id}' from #{source.custom_name}, next try after #{failure.retry_at}"
+
+    if FailedLookup.expected?(message),
+      do: Logger.info("#{summary}: #{String.slice(message, 0, 200)}"),
+      else: Logger.error("#{summary}: #{message}")
   end
 
   # If possible, use the YouTube API to fetch media IDs. If that fails, fall back to the RSS feed.
