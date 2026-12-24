@@ -691,6 +691,17 @@ defmodule Pinchflat.SlowIndexing.SlowIndexingHelpersTest do
       refute Repo.reload!(source).last_indexed_at
     end
 
+    test "a channel that lacks a tab and has nothing new is finished" do
+      source = source_fixture(%{last_indexed_at: nil})
+
+      expect(YtDlpRunnerMock, :run, fn _url, :get_media_attributes_for_collection, _opts, _ot, _addl_opts ->
+        {:error, "ERROR: [youtube:tab] @jawed: This channel does not have a shorts tab\n", 1}
+      end)
+
+      assert [] = SlowIndexingHelpers.index_and_enqueue_download_for_media_items(source)
+      assert Repo.reload!(source).last_indexed_at
+    end
+
     test "doesn't crash when yt-dlp fails outright" do
       source = source_fixture(%{last_indexed_at: nil})
 

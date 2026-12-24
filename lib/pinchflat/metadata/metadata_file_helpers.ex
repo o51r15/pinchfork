@@ -59,14 +59,34 @@ defmodule Pinchflat.Metadata.MetadataFileHelpers do
   Downloads and stores a thumbnail for a media item, returning the filepath.
   Chooses the highest quality thumbnail available and converts it to a JPG
 
-  Returns nil if no thumbnail is available or if yt-dlp encounters an error
+  Returns nil if no thumbnail is available or if yt-dlp encounters an error. With the metadata
+  yt-dlp gave for the video, only the picture is fetched. Without it, yt-dlp has to look the
+  video up again, which takes minutes when there's a pause between requests.
 
   Returns binary() | nil
   """
-  def download_and_store_thumbnail_for(media_item_with_preloads) do
+  def download_and_store_thumbnail_for(media_item_with_preloads, metadata_map \\ nil) do
+    metadata_filepath = metadata_map && write_metadata_tmpfile(metadata_map)
+
+    try do
+      do_download_and_store_thumbnail(media_item_with_preloads, metadata_filepath)
+    after
+      if metadata_filepath, do: File.rm(metadata_filepath)
+    end
+  end
+
+  defp write_metadata_tmpfile(metadata_map) do
+    filepath = FilesystemUtils.generate_metadata_tmpfile(:json)
+    File.write!(filepath, Phoenix.json_library().encode!(metadata_map))
+
+    filepath
+  end
+
+  defp do_download_and_store_thumbnail(media_item_with_preloads, metadata_filepath) do
     yt_dlp_filepath = generate_filepath_for(media_item_with_preloads, "thumbnail.%(ext)s")
     real_filepath = generate_filepath_for(media_item_with_preloads, "thumbnail.jpg")
-    command_opts = [output: yt_dlp_filepath]
+    info_opts = if metadata_filepath, do: [load_info_json: metadata_filepath], else: []
+    command_opts = [output: yt_dlp_filepath] ++ info_opts
     addl_opts = [use_cookies: Sources.use_cookies?(media_item_with_preloads.source, :metadata)]
 
     case YtDlpMedia.download_thumbnail(media_item_with_preloads.original_url, command_opts, addl_opts) do

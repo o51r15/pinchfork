@@ -680,8 +680,7 @@ defmodule PinchflatWeb.Sources.YearGroupLive do
   end
 
   defp format_duration(seconds) do
-    m = div(seconds, 60)
-    "#{m}m"
+    "#{div(seconds, 60)}:#{seconds |> rem(60) |> Integer.to_string() |> String.pad_leading(2, "0")}"
   end
 
   defp format_size(nil), do: "—"

@@ -97,6 +97,22 @@ defmodule Pinchflat.Metadata.MetadataFileHelpersTest do
     end
   end
 
+  describe "download_and_store_thumbnail_for/2 with the video's metadata" do
+    test "lets yt-dlp use it instead of looking the video up again" do
+      media_item = Repo.preload(media_item_fixture(), [:metadata, :source])
+
+      expect(YtDlpRunnerMock, :run, fn _url, :download_thumbnail, opts, _ot, _addl ->
+        assert opts[:load_info_json] |> File.read!() |> Phoenix.json_library().decode!() == %{"id" => "abc"}
+        send(self(), {:file, opts[:load_info_json]})
+        {:ok, ""}
+      end)
+
+      assert Helpers.download_and_store_thumbnail_for(media_item, %{"id" => "abc"})
+      assert_received {:file, file}
+      refute File.exists?(file)
+    end
+  end
+
   describe "download_and_store_thumbnail_for/2 when testing cookie usage" do
     test "sets use_cookies if the source uses cookies" do
       expect(YtDlpRunnerMock, :run, fn _url, :download_thumbnail, _opts, _ot, addl ->

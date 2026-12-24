@@ -187,7 +187,18 @@ defmodule Pinchflat.SlowIndexing.SlowIndexingHelpers do
     {media_attributes, not interrupted?}
   end
 
-  defp indexing_outcome(error, source) do
+  # Nothing new, and the only trouble is a tab the channel doesn't have: that's the end of it
+  defp indexing_outcome({:error, message, _status} = error, source) when is_binary(message) do
+    errors = Regex.scan(~r/^ERROR:.*$/m, message) |> List.flatten()
+
+    if errors != [] and Enum.all?(errors, &(&1 =~ ~r/this channel does not have a \S+ tab/i)),
+      do: {[], true},
+      else: failed_outcome(error, source)
+  end
+
+  defp indexing_outcome(error, source), do: failed_outcome(error, source)
+
+  defp failed_outcome(error, source) do
     Logger.error("Index of source #{source.id} failed: #{inspect(error) |> String.slice(0, 1000)}")
 
     {[], false}
