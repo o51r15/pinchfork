@@ -2,19 +2,24 @@ name: Mirror to Gitea
 
 on:
   push:
-  delete:
-  create:
   workflow_dispatch:
+
+# One at a time: a release pushes a branch and a tag together
+concurrency:
+  group: mirror
 
 jobs:
   mirror:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           fetch-depth: 0
 
-      - name: Push mirror to Gitea
+      # Every branch and tag, not only the one that was pushed. Not `git push --mirror`: the
+      # checkout has a single local branch, so that deletes all the others on Gitea, and fails
+      # when one of them is the default branch. Branches deleted here stay on Gitea.
+      - name: Push all branches and tags to Gitea
         run: |
           git remote add gitea https://o51r15:${{ secrets.GITEA_TOKEN }}@git.sickbot.org/o51r15/${{ github.event.repository.name }}.git
-          git push --mirror gitea
+          git push --force gitea '+refs/remotes/origin/*:refs/heads/*' '+refs/tags/*:refs/tags/*'
