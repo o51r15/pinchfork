@@ -26,6 +26,8 @@ defmodule Pinchflat.Media.FileSyncingWorkerTest do
   describe "perform/1" do
     test "syncs file presence on disk" do
       source = source_fixture()
+      # An empty downloads folder would look like a drive that isn't there
+      media_item_with_attachments(%{source_id: source.id})
       media_item = media_item_fixture(%{media_filepath: "/tmp/missing.mp4", source_id: source.id})
 
       perform_job(FileSyncingWorker, %{"id" => source.id})

@@ -66,7 +66,7 @@ defmodule PinchflatWeb.CustomComponents.UiComponents do
   def page_header(assigns) do
     ~H"""
     <div class="mb-6 flex flex-wrap items-end justify-between gap-4">
-      <div class="min-w-0 flex-1">
+      <div class="min-w-[min(100%,14rem)] flex-1">
         <h1 class="text-2xl font-semibold tracking-tight text-fg">{@title}</h1>
         <p :if={@description} class="mt-1 max-w-3xl text-sm leading-6 text-muted">{@description}</p>
         {render_slot(@inner_block)}

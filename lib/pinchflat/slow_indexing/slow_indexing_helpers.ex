@@ -133,7 +133,7 @@ defmodule Pinchflat.SlowIndexing.SlowIndexingHelpers do
   # video, a channel with no Shorts tab) still lets the index count as finished.
   defp interrupted_patterns do
     [
-      ~r/confirm you.re not a bot/i,
+      ~r/confirm you.{1,3}re not a bot/i,
       ~r/HTTP Error (403|429|5\d\d)/i,
       ~r/unable to download (api|webpage|json)/i,
       ~r/timed out|connection (reset|refused|aborted)|temporary failure in name resolution/i,

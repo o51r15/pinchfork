@@ -96,6 +96,43 @@ defmodule Pinchflat.YtDlp.MediaCollection do
   end
 
   @doc """
+  Counts the videos of a channel's tab or a playlist without opening each one, up to a limit.
+
+  Returns {:ok, %{count: integer(), limited: boolean(), seconds: number(), timed: integer()}} |
+  {:error, any, ...}, where `seconds` is the length of the `timed` videos that have one.
+  """
+  def count_media(url, opts \\ []) do
+    limit = Keyword.get(opts, :limit, 1_000)
+    command_opts = [:simulate, :skip_download, :flat_playlist, :no_warnings, playlist_end: limit]
+
+    case backend_runner().run(url, :count_media, command_opts, "%(.{id,duration})j", skip_sleep_interval: true) do
+      {:ok, output} ->
+        durations =
+          output
+          |> String.split("\n", trim: true)
+          |> Enum.flat_map(fn line ->
+            case Phoenix.json_library().decode(line) do
+              {:ok, %{"id" => _} = entry} -> [entry["duration"]]
+              _ -> []
+            end
+          end)
+
+        timed = Enum.filter(durations, &is_number/1)
+
+        {:ok,
+         %{
+           count: length(durations),
+           limited: length(durations) >= limit,
+           seconds: Enum.sum(timed),
+           timed: length(timed)
+         }}
+
+      err ->
+        err
+    end
+  end
+
+  @doc """
   Gets a source's metadata from its URL.
 
   This is mostly for things like getting the source's avatar and banner image

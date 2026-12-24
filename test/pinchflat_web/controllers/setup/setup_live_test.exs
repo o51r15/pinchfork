@@ -70,12 +70,9 @@ defmodule PinchflatWeb.Setup.SetupLiveTest do
     media_profile_fixture()
     {:ok, view, _html} = live(conn, ~p"/setup/source")
 
-    html =
-      view
-      |> form("form", source: %{url: "https://www.youtube.com/@nobody-here"})
-      |> render_submit()
+    view |> form("form", source: %{url: "https://www.youtube.com/@nobody-here"}) |> render_submit()
 
-    assert html =~ "role=\"alert\""
+    assert has_element?(view, "[role=alert]", "That link isn't supported")
     assert Pinchflat.Repo.aggregate(Pinchflat.Sources.Source, :count) == 0
   end
 

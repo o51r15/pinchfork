@@ -8,11 +8,11 @@ defmodule PinchflatWeb.Setup.SetupLive do
 
   alias Pinchflat.Repo
   alias Pinchflat.Health
-  alias Pinchflat.Sources
   alias Pinchflat.Profiles
   alias Pinchflat.Profiles.Presets
   alias Pinchflat.Utils.FilesystemUtils
   alias PinchflatWeb.UserAuth
+  alias PinchflatWeb.Sources.SourceFormComponent
 
   @steps ~w(storage youtube profile source done)
   @cookie_max_bytes 1_000_000
@@ -23,7 +23,7 @@ defmodule PinchflatWeb.Setup.SetupLive do
     if UserAuth.setup_in_progress?() or params["step"] == "done" do
       {:ok,
        socket
-       |> assign(page_title: "Set up Pinchfork", preset: "default", source_error: nil, saved_key: false)
+       |> assign(page_title: "Set up Pinchfork", preset: "default")
        |> allow_upload(:cookies, accept: ~w(.txt), max_entries: 1, max_file_size: @cookie_max_bytes),
        layout: {PinchflatWeb.Layouts, :auth}}
     else
@@ -54,12 +54,7 @@ defmodule PinchflatWeb.Setup.SetupLive do
   end
 
   defp load_step(socket, "source") do
-    profiles = Profiles.list_media_profiles()
-
-    assign(socket,
-      profiles: profiles,
-      source_form: to_form(%{"url" => "", "media_profile_id" => first_id(profiles), "mode" => "all"}, as: :source)
-    )
+    assign(socket, profiles: Profiles.list_media_profiles() |> Enum.sort_by(& &1.id, :desc))
   end
 
   defp load_step(socket, "done") do
@@ -98,26 +93,8 @@ defmodule PinchflatWeb.Setup.SetupLive do
     end
   end
 
-  def handle_event("create_source", %{"source" => params}, socket) do
-    attrs =
-      %{
-        "original_url" => String.trim(params["url"] || ""),
-        "media_profile_id" => params["media_profile_id"]
-      }
-      |> Map.merge(download_mode_attrs(params["mode"]))
-
-    case Sources.create_source(attrs) do
-      {:ok, _source} ->
-        {:noreply, push_patch(socket, to: ~p"/setup/done")}
-
-      {:error, %Ecto.Changeset{} = changeset} ->
-        {:noreply,
-         assign(socket,
-           source_error: first_error(changeset),
-           source_form: to_form(params, as: :source)
-         )}
-    end
-  end
+  @impl true
+  def handle_info({:source_added, _source}, socket), do: {:noreply, push_patch(socket, to: ~p"/setup/done")}
 
   # Rendering
 
@@ -167,42 +144,68 @@ defmodule PinchflatWeb.Setup.SetupLive do
     ~H"""
     <h1 class="text-[22px] font-semibold tracking-tight text-fg">YouTube access</h1>
     <p class="mt-1.5 text-sm leading-6 text-muted">
-      Both are optional. You can add or change them later in Settings.
+      Most people can skip this. Pinchfork works without it, and you can come back to it in Settings.
     </p>
     <.form for={%{}} as={:youtube} phx-change="validate_youtube" phx-submit="save_youtube" class="flex flex-col">
-      <.input
-        name="youtube[api_key]"
-        id="youtube_api_key"
-        value={@api_key}
-        type="text"
-        label="YouTube API key"
-        placeholder="Paste a key to turn on Fast Indexing"
-        help="Lets Pinchfork check for new videos every few minutes instead of every few hours."
-        autocomplete="off"
-        inputclass="font-mono"
-      />
+      <details open={@cookies_present or @uploads.cookies.entries != []} class="group mt-5 rounded-lg border border-line">
+        <summary class={summary_class()}>
+          <span class="flex-1">I want members-only or age-restricted videos</span>
+          <.icon name="hero-chevron-down-mini" class="h-5 w-5 text-muted transition-transform group-open:rotate-180" />
+        </summary>
+        <div class="border-t border-line px-4 py-4">
+          <p class="text-[13px] leading-5 text-muted">
+            For those, Pinchfork needs a cookies file, which proves to YouTube who you are.
+            <a href={cookies_guide_url()} target="_blank" rel="noopener" class="text-accent hover:underline">
+              How to get one
+            </a>
+          </p>
+          <div class="mt-3 flex flex-wrap items-center gap-3 rounded-lg border border-dashed border-line px-3.5 py-3">
+            <span class="flex-1 text-[13px] text-muted">
+              <%= cond do %>
+                <% @uploads.cookies.entries != [] -> %>
+                  {hd(@uploads.cookies.entries).client_name} is ready to save
+                <% @cookies_present -> %>
+                  A cookies file is already saved
+                <% true -> %>
+                  No file chosen
+              <% end %>
+            </span>
+            <label class="inline-flex h-9 cursor-pointer items-center rounded-lg border border-line px-3 text-sm font-semibold text-fg hover:bg-surface-2">
+              Choose cookies.txt <.live_file_input upload={@uploads.cookies} class="sr-only" />
+            </label>
+          </div>
+          <p :for={err <- cookie_upload_errors(@uploads.cookies)} class="mt-2 text-sm text-bad">
+            {upload_error_text(err)}
+          </p>
+        </div>
+      </details>
 
-      <span class="mt-5 mb-1.5 text-sm font-medium text-fg">Cookies</span>
-      <div class="flex flex-wrap items-center gap-3 rounded-lg border border-dashed border-line px-3.5 py-3">
-        <span class="flex-1 text-[13px] text-muted">
-          <%= cond do %>
-            <% @uploads.cookies.entries != [] -> %>
-              {hd(@uploads.cookies.entries).client_name} is ready to save
-            <% @cookies_present -> %>
-              A cookies file is already saved
-            <% true -> %>
-              Only needed for members-only or age-restricted videos.
-          <% end %>
-        </span>
-        <label class="inline-flex h-9 cursor-pointer items-center rounded-lg border border-line px-3 text-sm font-semibold text-fg hover:bg-surface-2">
-          Choose cookies.txt <.live_file_input upload={@uploads.cookies} class="sr-only" />
-        </label>
-      </div>
-      <p :for={err <- cookie_upload_errors(@uploads.cookies)} class="mt-2 text-sm text-bad">
-        {upload_error_text(err)}
-      </p>
+      <details open={@api_key != ""} class="group mt-3 rounded-lg border border-line">
+        <summary class={summary_class()}>
+          <span class="flex-1">I have a YouTube API key</span>
+          <.icon name="hero-chevron-down-mini" class="h-5 w-5 text-muted transition-transform group-open:rotate-180" />
+        </summary>
+        <div class="border-t border-line px-4 pb-4">
+          <.input
+            name="youtube[api_key]"
+            id="youtube_api_key"
+            value={@api_key}
+            type="text"
+            label="YouTube API key"
+            placeholder="Paste the key"
+            autocomplete="off"
+            inputclass="font-mono"
+          />
+          <p class="mt-1.5 text-xs leading-5 text-muted">
+            Makes finding new videos quickly more reliable. It's free from Google but takes some steps.
+            <a href={api_key_guide_url()} target="_blank" rel="noopener" class="text-accent hover:underline">
+              How to get one
+            </a>
+          </p>
+        </div>
+      </details>
 
-      <.step_nav back={~p"/setup/storage"} skip={~p"/setup/profile"} submit_label="Save and continue" />
+      <.step_nav back={~p"/setup/storage"} submit_label="Continue" />
     </.form>
     """
   end
@@ -257,50 +260,28 @@ defmodule PinchflatWeb.Setup.SetupLive do
     ~H"""
     <h1 class="text-[22px] font-semibold tracking-tight text-fg">Add your first source</h1>
     <p class="mt-1.5 text-sm leading-6 text-muted">
-      Paste a YouTube channel or playlist link. You can add more any time.
+      A source is a YouTube channel or playlist that Pinchfork downloads from. You can add more any time.
     </p>
     <div :if={@profiles == []} class="mt-5 rounded-lg border border-line bg-surface-2 p-4 text-sm text-muted">
       You need a media profile first. <.link patch={~p"/setup/profile"} class="text-accent hover:underline">Create one</.link>.
     </div>
-    <.form :if={@profiles != []} for={@source_form} phx-submit="create_source" class="flex flex-col">
-      <.input
-        field={@source_form[:url]}
-        type="text"
-        label="Channel or playlist URL"
-        placeholder="https://www.youtube.com/@channel"
-        inputclass="font-mono"
-        required
-      />
-      <p :if={@source_error} role="alert" class="mt-2 text-sm text-bad">{@source_error}</p>
-      <.input
-        field={@source_form[:media_profile_id]}
-        type="select"
-        label="Media profile"
-        options={Enum.map(@profiles, &{&1.name, &1.id})}
-      />
-      <fieldset class="mt-5">
-        <legend class="mb-2 text-sm font-medium text-fg">What to download</legend>
-        <div class="grid grid-cols-1 gap-2 sm:grid-cols-3">
-          <label
-            :for={{value, title, help} <- download_modes()}
-            class="flex cursor-pointer gap-2.5 rounded-lg border border-line p-3 has-[:checked]:border-accent has-[:checked]:bg-accent-soft"
-          >
-            <input
-              type="radio"
-              name="source[mode]"
-              value={value}
-              checked={@source_form[:mode].value == value}
-              class="mt-0.5 h-4 w-4 border-line bg-surface-2 text-accent focus:ring-0"
-            />
-            <span>
-              <span class="block text-sm font-semibold text-fg">{title}</span>
-              <span class="block text-xs text-muted">{help}</span>
-            </span>
-          </label>
-        </div>
-      </fieldset>
-      <.step_nav back={~p"/setup/profile"} skip={~p"/setup/done"} submit_label="Add source" submit_busy="Looking it up…" />
-    </.form>
+    <.live_component
+      :if={@profiles != []}
+      module={SourceFormComponent}
+      id="setup-source-form"
+      profiles={@profiles}
+      class="mt-5"
+    >
+      <:cancel>
+        <.link
+          patch={~p"/setup/profile"}
+          class="mr-auto inline-flex h-10 items-center rounded-lg border border-line px-4 text-sm font-semibold text-fg hover:bg-surface-2"
+        >
+          Back
+        </.link>
+        <.link patch={~p"/setup/done"} class="px-3 text-sm font-semibold text-muted hover:text-fg">Skip</.link>
+      </:cancel>
+    </.live_component>
     """
   end
 
@@ -313,7 +294,8 @@ defmodule PinchflatWeb.Setup.SetupLive do
       <h1 class="mt-4 text-[22px] font-semibold tracking-tight text-fg">You're all set</h1>
       <p class="mt-1.5 max-w-sm text-sm leading-6 text-muted">
         <%= if @source_count > 0 do %>
-          Pinchfork is indexing your sources now. Large channels can take a few hours the first time.
+          Pinchfork is looking for videos now. The first ones appear within a few minutes, and it carries on in the
+          background, so you can close this page.
         <% else %>
           Add a channel or playlist from the Sources page whenever you're ready.
         <% end %>
@@ -360,6 +342,13 @@ defmodule PinchflatWeb.Setup.SetupLive do
 
   # Helpers
 
+  defp summary_class do
+    "flex cursor-pointer select-none list-none items-center gap-3 px-4 py-3.5 text-sm font-medium text-fg [&::-webkit-details-marker]:hidden"
+  end
+
+  defp cookies_guide_url, do: "https://github.com/o51r15/pinchfork/wiki/YouTube-Cookies"
+  defp api_key_guide_url, do: "https://github.com/o51r15/pinchfork/wiki/Generating-a-YouTube-API-key"
+
   defp check_class(:ok), do: "bg-ok/15 text-ok"
   defp check_class(:warn), do: "bg-warn/15 text-warn"
   defp check_class(:bad), do: "bg-bad/15 text-bad"
@@ -370,21 +359,6 @@ defmodule PinchflatWeb.Setup.SetupLive do
 
   defp step_index(step), do: Enum.find_index(@steps, &(&1 == step)) + 1
 
-  defp download_modes do
-    [
-      {"all", "All videos", "Everything on the channel"},
-      {"new", "New only", "From today onward"},
-      {"none", "Nothing yet", "Index now, choose later"}
-    ]
-  end
-
-  defp download_mode_attrs("new"), do: %{"download_media" => "true", "download_cutoff_date" => Date.utc_today()}
-  defp download_mode_attrs("none"), do: %{"download_media" => "false"}
-  defp download_mode_attrs(_), do: %{"download_media" => "true"}
-
-  defp first_id([profile | _]), do: profile.id
-  defp first_id(_), do: nil
-
   # Profile names are free text, but two "Default"s would be confusing in menus
   defp unique_name(%{name: name} = attrs) do
     taken = MapSet.new(Profiles.list_media_profiles(), & &1.name)
@@ -394,14 +368,6 @@ defmodule PinchflatWeb.Setup.SetupLive do
       %{attrs | name: "#{name} #{suffix}"}
     else
       attrs
-    end
-  end
-
-  defp first_error(%Ecto.Changeset{errors: errors}) do
-    case errors do
-      [{:original_url, {msg, _}} | _] -> "Channel or playlist URL #{msg}"
-      [{field, {msg, _}} | _] -> "#{Phoenix.Naming.humanize(field)} #{msg}"
-      [] -> "That source couldn't be added."
     end
   end
 

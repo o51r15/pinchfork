@@ -56,12 +56,86 @@ defmodule PinchflatWeb.Sources.SourceNewLiveTest do
       assert has_element?(view, ~s(#source_custom_name[value="My woodworking"]))
     end
 
-    test "spots a single-video link without looking it up", %{conn: conn} do
+    test "offers a single video's channel, and the playlist it's in", %{conn: conn} do
+      expect(YtDlpRunnerMock, :run, fn "https://www.youtube.com/watch?v=abc", :get_source_details, _, _, _ ->
+        channel_json()
+      end)
+
+      expect(YtDlpRunnerMock, :run, fn "https://www.youtube.com/channel/UCwood", :get_source_details, _, _, _ ->
+        channel_json()
+      end)
+
       {:ok, view, _html} = live(conn, ~p"/sources/new")
 
-      html = view |> form("#source-form", source: %{url: "https://www.youtube.com/watch?v=abc"}) |> render_change()
+      view |> form("#source-form", source: %{url: "https://youtube.com/watch?v=abc&list=PL1"}) |> render_change()
+      assert render_async(view) =~ "a single video"
+      assert has_element?(view, "button", "The playlist it")
+      assert view |> form("#source-form") |> render_submit() =~ "Pick its channel or playlist below"
 
-      assert html =~ "a link to a single video"
+      view |> element("button", "The channel: Woodworking Weekly") |> render_click()
+      render_async(view)
+      view |> form("#source-form") |> render_submit()
+
+      assert Repo.one!(Source).original_url == "https://www.youtube.com/channel/UCwood"
+    end
+
+    test "understands an @name", %{conn: conn} do
+      expect(YtDlpRunnerMock, :run, fn @channel_url, :get_source_details, _, _, _ -> channel_json() end)
+      {:ok, view, _html} = live(conn, ~p"/sources/new")
+
+      view |> form("#source-form", source: %{url: "@woodworkingweekly"}) |> render_change()
+      assert render_async(view) =~ "Woodworking Weekly"
+
+      view |> form("#source-form") |> render_submit()
+      assert Repo.one!(Source).original_url == @channel_url
+    end
+
+    test "says what a whole channel would take", %{conn: conn} do
+      expect(YtDlpRunnerMock, :run, fn _, :get_source_details, _, _, _ -> channel_json() end)
+
+      expect(YtDlpRunnerMock, :run, fn "https://www.youtube.com/@woodworkingweekly/videos", :count_media, _, _, _ ->
+        {:ok, Enum.map_join(1..400, "\n", &~s({"id": "v#{&1}", "duration": 600}))}
+      end)
+
+      {:ok, view, _html} = live(conn, ~p"/sources/new")
+      view |> form("#source-form", source: %{url: @channel_url}) |> render_change()
+      render_async(view)
+
+      assert render_async(view) =~ "400 videos"
+      refute has_element?(view, "#big-channel-warning")
+
+      view |> form("#source-form", source: %{mode: "all"}) |> render_change()
+      assert view |> element("#big-channel-warning") |> render() =~ "400 videos, roughly"
+    end
+
+    test "starts a channel with the last 30 days and a playlist with everything", %{conn: conn} do
+      stub(YtDlpRunnerMock, :run, fn
+        "https://www.youtube.com/playlist" <> _, :get_source_details, _, _, _ ->
+          {:ok,
+           Phoenix.json_library().encode!(%{channel: "A", channel_id: "UCa", playlist_id: "PL1", playlist_title: "Mix"})}
+
+        _, :get_source_details, _, _, _ ->
+          channel_json()
+
+        _, :count_media, _, _, _ ->
+          {:error, "no", 1}
+      end)
+
+      {:ok, view, _html} = live(conn, ~p"/sources/new")
+      assert has_element?(view, "input[value=recent][checked]")
+
+      view
+      |> form("#source-form", source: %{url: "https://www.youtube.com/playlist?list=PL1"})
+      |> render_change()
+
+      render_async(view)
+      assert has_element?(view, "input[value=all][checked]")
+
+      view |> form("#source-form", source: %{url: @channel_url}) |> render_change()
+      render_async(view)
+      view |> form("#source-form") |> render_submit()
+
+      assert Repo.one!(Source).download_cutoff_date == Date.add(Date.utc_today(), -30)
     end
 
     test "says so when the link can't be found", %{conn: conn} do
@@ -73,7 +147,7 @@ defmodule PinchflatWeb.Sources.SourceNewLiveTest do
       view |> form("#source-form", source: %{url: "https://www.youtube.com/@nobody"}) |> render_change()
 
       html = render_async(view)
-      assert html =~ "find a channel or playlist at that link"
+      assert html =~ "nothing at that address"
       assert html =~ "This channel does not exist"
     end
 
@@ -95,8 +169,8 @@ defmodule PinchflatWeb.Sources.SourceNewLiveTest do
       view |> form("#source-form", source: %{url: @channel_url}) |> render_change()
       render_async(view)
 
-      {:error, {:live_redirect, %{to: path}}} =
-        view |> form("#source-form", source: %{mode: "all", fast_index: "true"}) |> render_submit()
+      view |> form("#source-form", source: %{mode: "all", fast_index: "true"}) |> render_submit()
+      {path, _flash} = assert_redirect(view)
 
       source = Repo.one!(Source)
       assert path == "/sources/#{source.id}"
@@ -147,7 +221,7 @@ defmodule PinchflatWeb.Sources.SourceNewLiveTest do
 
       html = view |> form("#source-form", source: %{url: @channel_url}) |> render_submit()
 
-      assert html =~ "already a source with that profile"
+      assert html =~ "You already have this channel"
     end
 
     test "needs a link", %{conn: conn} do

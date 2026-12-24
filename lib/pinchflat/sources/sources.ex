@@ -246,6 +246,43 @@ defmodule Pinchflat.Sources do
     end
   end
 
+  @doc """
+  Finds the channel a single video is from, to offer that instead.
+
+  Returns {:ok, %{name: binary(), url: binary()}} | {:error, binary()}
+  """
+  def lookup_channel_of_video(video_url) do
+    case MediaCollection.get_source_details(video_url, [], skip_sleep_interval: true) do
+      {:ok, %{channel_id: "UC" <> _ = id, channel_name: name}} ->
+        {:ok, %{name: name, url: "https://www.youtube.com/channel/#{id}"}}
+
+      {:ok, _} ->
+        {:error, "The video has no channel"}
+
+      {:error, message, _status} ->
+        {:error, error_text(message)}
+
+      {:error, message} ->
+        {:error, error_text(message)}
+    end
+  end
+
+  @doc """
+  Counts what a looked-up channel or playlist has. A channel's own address leads to a page with
+  its tabs, so its Videos tab is counted.
+
+  Returns {:ok, map()} | {:error, any}. See `MediaCollection.count_media/2`.
+  """
+  def count_videos(%{type: type, url: url}) do
+    url =
+      if type == :channel and url =~ ~r{youtube\.com/(@[^/]+|(channel|c|user)/[^/]+)$}, do: url <> "/videos", else: url
+
+    case MediaCollection.count_media(url) do
+      {:ok, %{count: count} = counted} when count > 0 -> {:ok, counted}
+      _ -> {:error, :unknown}
+    end
+  end
+
   defp error_text(message) when is_binary(message), do: String.trim(message)
   defp error_text(message), do: inspect(message)
 
