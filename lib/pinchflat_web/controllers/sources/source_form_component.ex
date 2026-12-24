@@ -1,13 +1,17 @@
 defmodule PinchflatWeb.Sources.SourceFormComponent do
   @moduledoc """
-  The form that adds a source, on the Add source page and in the setup wizard: type or paste
-  something, Pinchfork finds the channel, pick what to download, add. Everything else gets a
-  default and lives on the Edit page.
+  The form that adds a source. On the Add source page it goes step by step: the channel, which
+  videos, then quality and schedule. Everything has a default, so it can be added from any step
+  once there's a channel. In the setup wizard, which has steps of its own, it's a single page
+  with the basics. The rest of the settings are the Edit page's, from `SourceOptions`.
+
+  All steps are in the page all the time and only one is visible, so nothing gets lost.
 
   Assigns:
     - profiles: the media profiles to choose from (at least one)
     - template: a source to copy settings from (optional)
     - url / name: to start with (optional)
+    - compact: one page, with everything but the basics under "More options" (the setup wizard)
     - cancel (slot): what goes to the left of the submit button
 
   Sends `{:source_added, %Source{}}` to the LiveView it's in.
@@ -22,7 +26,9 @@ defmodule PinchflatWeb.Sources.SourceFormComponent do
   alias Pinchflat.YtDlp.ErrorText
   alias Pinchflat.Sources.SourceLink
   alias Pinchflat.Sources.SizeEstimate
+  alias Pinchflat.Sources.Source
   alias PinchflatWeb.Sources.SourceHTML
+  alias PinchflatWeb.Sources.SourceOptions
 
   @recent_days 30
   # From here on "All videos" deserves a second look
@@ -32,6 +38,12 @@ defmodule PinchflatWeb.Sources.SourceFormComponent do
   @template_fields ~w(media_profile_id fast_index index_frequency_minutes cookie_behaviour download_media
     download_cutoff_date retention_period_days title_filter_regex output_path_template_override
     min_duration_seconds max_duration_seconds download_public_videos download_members_videos client_override)a
+
+  # What `SourceOptions` edits, as attributes and as the form names them
+  @option_fields ~w(download_public_videos download_members_videos title_filter_regex retention_period_days
+    output_path_template_override cookie_behaviour client_override)a
+
+  @steps [channel: "Channel", videos: "Videos", settings: "Settings"]
 
   @impl true
   def update(assigns, %{assigns: %{params: _}} = socket) do
@@ -49,7 +61,9 @@ defmodule PinchflatWeb.Sources.SourceFormComponent do
       "mode" => template_mode(template),
       "cutoff_date" => to_string((template && template.download_cutoff_date) || ""),
       "fast_index" => to_string((template && template.fast_index) || false),
-      "index_frequency_minutes" => to_string(template_frequency(template))
+      "index_frequency_minutes" => to_string(template_frequency(template)),
+      "min_duration" => SourceOptions.format_duration(template && template.min_duration_seconds),
+      "max_duration" => SourceOptions.format_duration(template && template.max_duration_seconds)
     }
 
     socket =
@@ -60,6 +74,10 @@ defmodule PinchflatWeb.Sources.SourceFormComponent do
         template: template,
         cancel: assigns[:cancel] || [],
         class: assigns[:class],
+        compact: assigns[:compact] || false,
+        show_more: false,
+        step: :channel,
+        default_client: SourceOptions.default_client(),
         api_key_path: assigns[:api_key_path] || ~p"/settings/youtube"
       )
       |> assign(
@@ -73,6 +91,7 @@ defmodule PinchflatWeb.Sources.SourceFormComponent do
         mode_chosen: template != nil,
         errors: %{}
       )
+      |> assign_options(params)
 
     {:ok, if(connected?(socket), do: look_up(socket, params["url"]), else: socket)}
   end
@@ -84,7 +103,20 @@ defmodule PinchflatWeb.Sources.SourceFormComponent do
     params = Map.merge(socket.assigns.params, incoming)
     mode_chosen = socket.assigns.mode_chosen or params["mode"] != socket.assigns.params["mode"]
 
-    {:noreply, socket |> assign(params: params, errors: %{}, mode_chosen: mode_chosen) |> look_up(params["url"])}
+    {:noreply,
+     socket
+     |> assign(params: params, errors: %{}, mode_chosen: mode_chosen)
+     |> assign_options(params)
+     |> look_up(params["url"])}
+  end
+
+  def handle_event("toggle_more", _params, socket), do: {:noreply, update(socket, :show_more, &(!&1))}
+
+  def handle_event("use_profile_template", _params, socket) do
+    profile = Enum.find(socket.assigns.profiles, &(to_string(&1.id) == socket.assigns.params["media_profile_id"]))
+    params = Map.put(socket.assigns.params, "output_path_template_override", profile && profile.output_path_template)
+
+    {:noreply, socket |> assign(params: params) |> assign_options(params)}
   end
 
   def handle_event("set_cutoff", %{"days" => days}, socket) do
@@ -98,19 +130,69 @@ defmodule PinchflatWeb.Sources.SourceFormComponent do
     {:noreply, socket |> put_param("url", url) |> assign(errors: %{}) |> look_up(url)}
   end
 
+  def handle_event("go_to_step", %{"step" => name}, socket) do
+    step = Enum.find(Keyword.keys(@steps), &(to_string(&1) == name))
+
+    # Backwards always, forwards only past steps that are in order
+    if step_number(step) < step_number(socket.assigns.step),
+      do: {:noreply, assign(socket, step: step, errors: %{})},
+      else: {:noreply, go_forward(socket, step)}
+  end
+
+  # The Next button, and Enter in a text field
+  def handle_event("save", %{"go" => "next", "source" => incoming}, socket) do
+    params = Map.merge(socket.assigns.params, incoming)
+    next = @steps |> Keyword.keys() |> Enum.at(step_number(socket.assigns.step))
+    socket = socket |> assign(params: params) |> assign_options(params) |> look_up(params["url"])
+
+    {:noreply, go_forward(socket, next)}
+  end
+
   def handle_event("save", %{"source" => incoming}, socket) do
     params = Map.merge(socket.assigns.params, incoming)
-    socket = assign(socket, params: params)
+    socket = socket |> assign(params: params) |> assign_options(params)
 
     with {:ok, url} <- link_to_add(params["url"]),
+         :ok <- check_options(socket),
          {:ok, attrs} <- build_attrs(url, params, socket.assigns.template),
          {:ok, source} <- Sources.create_source(attrs, source_details: already_looked_up(socket, url)) do
       send(self(), {:source_added, source})
       {:noreply, socket}
     else
-      {:error, %Ecto.Changeset{} = changeset} -> {:noreply, assign(socket, errors: changeset_errors(changeset))}
-      {:error, errors} -> {:noreply, assign(socket, errors: errors)}
+      {:error, %Ecto.Changeset{} = changeset} -> {:noreply, show_errors(socket, changeset_errors(changeset))}
+      {:error, errors} -> {:noreply, show_errors(socket, errors)}
     end
+  end
+
+  # Steps
+
+  defp step_number(step), do: Enum.find_index(Keyword.keys(@steps), &(&1 == step)) + 1
+
+  defp go_forward(socket, step) do
+    with {:ok, _url} <- link_to_add(socket.assigns.params["url"]),
+         :ok <- if(step == :settings, do: check_videos(socket), else: :ok) do
+      assign(socket, step: step, errors: %{})
+    else
+      {:error, errors} -> show_errors(socket, errors)
+    end
+  end
+
+  defp check_videos(socket) do
+    with :ok <- check_options(socket),
+         {:ok, _} <- mode_attrs(socket.assigns.params["mode"], socket.assigns.params["cutoff_date"]),
+         do: :ok
+  end
+
+  # Goes to the step where the problem is
+  defp show_errors(socket, errors) do
+    step =
+      cond do
+        errors[:url] -> :channel
+        errors[:cutoff_date] || errors[:videos] -> :videos
+        true -> socket.assigns.step
+      end
+
+    assign(socket, step: step, errors: errors)
   end
 
   # Lookup
@@ -192,6 +274,44 @@ defmodule PinchflatWeb.Sources.SourceFormComponent do
 
   defp put_param(socket, key, value), do: assign(socket, params: Map.put(socket.assigns.params, key, value))
 
+  # Options
+
+  # A changeset of only the options, for the fields to show their values and what's wrong with them
+  defp assign_options(socket, params) do
+    {durations, duration_errors} = SourceOptions.duration_attrs(params)
+    base = struct(Source, Map.take(socket.assigns.template || %{}, @option_fields))
+
+    changeset =
+      base
+      |> Sources.change_source(params |> Map.take(option_params()) |> Map.merge(durations))
+      |> Map.put(:action, :validate)
+
+    assign(socket, options: to_form(changeset, as: :source), duration_errors: duration_errors)
+  end
+
+  defp check_options(%{assigns: %{options: options, duration_errors: duration_errors}} = socket) do
+    wrong = Enum.filter(Keyword.keys(options.errors), &(&1 in [:max_duration_seconds | @option_fields]))
+    video_fields = [:max_duration_seconds, :title_filter_regex]
+
+    cond do
+      duration_errors != %{} or Enum.any?(wrong, &(&1 in video_fields)) ->
+        {:error, %{videos: true, general: general_text(socket)}}
+
+      wrong != [] ->
+        {:error, %{general: general_text(socket)}}
+
+      true ->
+        :ok
+    end
+  end
+
+  defp general_text(%{assigns: %{compact: true, show_more: false}}),
+    do: "Something under More options needs another look."
+
+  defp general_text(_), do: "Something above needs another look."
+
+  defp option_params, do: Enum.map(@option_fields, &to_string/1)
+
   # Building the source
 
   defp link_to_add(text) do
@@ -222,6 +342,8 @@ defmodule PinchflatWeb.Sources.SourceFormComponent do
           "fast_index" => params["fast_index"] == "true",
           "index_frequency_minutes" => params["index_frequency_minutes"]
         })
+        |> Map.merge(Map.take(params, option_params()))
+        |> Map.merge(params |> SourceOptions.duration_attrs() |> elem(0))
         |> Map.merge(mode_attrs)
 
       {:ok, attrs}
@@ -308,178 +430,333 @@ defmodule PinchflatWeb.Sources.SourceFormComponent do
         phx-target={@myself}
         class="flex flex-col gap-6"
       >
-        <.card title="Channel or playlist">
-          <div class="border-t border-line px-5 py-4">
-            <label for="source_url" class="mb-1.5 block text-sm font-medium text-fg">Link or name</label>
-            <input
-              type="text"
-              id="source_url"
-              name="source[url]"
-              value={@params["url"]}
-              class="pf-input"
-              placeholder="@veritasium, or a link from YouTube"
-              autocomplete="off"
-              autocapitalize="off"
-              spellcheck="false"
-              phx-debounce="600"
-              autofocus
-            />
-            <p :if={@errors[:url]} class="mt-1.5 text-[13px] text-bad" role="alert">{@errors[:url]}</p>
-            <.lookup_result lookup={@lookup} counted={@counted} myself={@myself} />
-          </div>
-          <div class="border-t border-line px-5 py-4">
-            <label for="source_custom_name" class="mb-1.5 block text-sm font-medium text-fg">Name</label>
-            <input
-              type="text"
-              id="source_custom_name"
-              name="source[custom_name]"
-              value={@params["custom_name"]}
-              class="pf-input"
-              placeholder="Filled in from YouTube"
-              autocomplete="off"
-              phx-debounce="250"
-            />
-            <p class="mt-1.5 text-xs text-muted">Used for folder names and in the library. Change it if you like.</p>
-          </div>
-        </.card>
+        <.stepper :if={!@compact} step={@step} myself={@myself} />
 
-        <.card title="What to download">
-          <fieldset class="border-t border-line px-5 py-4">
-            <legend class="sr-only">What to download</legend>
-            <div class="grid grid-cols-1 gap-2 sm:grid-cols-2">
-              <label
-                :for={{value, title, help} <- download_modes()}
-                class="flex cursor-pointer gap-2.5 rounded-lg border border-line p-3 has-[:checked]:border-accent has-[:checked]:bg-accent-soft"
-              >
+        <div class={step_class(:channel, @step, @compact)} id="step-channel">
+          <.card title="Channel or playlist">
+            <div class="border-t border-line px-5 py-4">
+              <label for="source_url" class="mb-1.5 block text-sm font-medium text-fg">Link or name</label>
+              <input
+                type="text"
+                id="source_url"
+                name="source[url]"
+                value={@params["url"]}
+                class="pf-input"
+                placeholder="@veritasium, or a link from YouTube"
+                autocomplete="off"
+                autocapitalize="off"
+                spellcheck="false"
+                phx-debounce="600"
+                autofocus
+              />
+              <p :if={@errors[:url]} class="mt-1.5 text-[13px] text-bad" role="alert">{@errors[:url]}</p>
+              <.lookup_result lookup={@lookup} counted={@counted} myself={@myself} />
+            </div>
+            <div class="border-t border-line px-5 py-4">
+              <label for="source_custom_name" class="mb-1.5 block text-sm font-medium text-fg">Name</label>
+              <input
+                type="text"
+                id="source_custom_name"
+                name="source[custom_name]"
+                value={@params["custom_name"]}
+                class="pf-input"
+                placeholder="Filled in from YouTube"
+                autocomplete="off"
+                phx-debounce="250"
+              />
+              <p class="mt-1.5 text-xs text-muted">Used for folder names and in the library. Change it if you like.</p>
+            </div>
+          </.card>
+        </div>
+
+        <.chosen :if={!@compact and @step != :channel} step={@step} lookup={@lookup} counted={@counted} params={@params} />
+
+        <div class={step_class(:videos, @step, @compact)} id="step-videos">
+          <.card title="What to download">
+            <fieldset class="border-t border-line px-5 py-4">
+              <legend class="sr-only">What to download</legend>
+              <div class="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                <label
+                  :for={{value, title, help} <- download_modes()}
+                  class="flex cursor-pointer gap-2.5 rounded-lg border border-line p-3 has-[:checked]:border-accent has-[:checked]:bg-accent-soft"
+                >
+                  <input
+                    type="radio"
+                    name="source[mode]"
+                    value={value}
+                    checked={@params["mode"] == value}
+                    class="mt-0.5 h-4 w-4 border-line bg-surface-2 text-accent focus:ring-0"
+                  />
+                  <span>
+                    <span class="block text-sm font-semibold text-fg">{title}</span>
+                    <span class="block text-xs text-muted">{help}</span>
+                  </span>
+                </label>
+              </div>
+              <div :if={@params["mode"] == "date"} class="mt-3 flex flex-wrap items-center gap-2" id="cutoff-picker">
                 <input
-                  type="radio"
-                  name="source[mode]"
-                  value={value}
-                  checked={@params["mode"] == value}
-                  class="mt-0.5 h-4 w-4 border-line bg-surface-2 text-accent focus:ring-0"
+                  type="date"
+                  id="source_cutoff_date"
+                  name="source[cutoff_date]"
+                  value={@params["cutoff_date"]}
+                  max={days_ago(0)}
+                  aria-label="Download videos from this date on"
+                  class="pf-input w-44"
                 />
-                <span>
-                  <span class="block text-sm font-semibold text-fg">{title}</span>
-                  <span class="block text-xs text-muted">{help}</span>
+                <button
+                  :for={{days, label} <- [{90, "Last 3 months"}, {365, "Last year"}]}
+                  type="button"
+                  phx-click="set_cutoff"
+                  phx-value-days={days}
+                  phx-target={@myself}
+                  class={small_button()}
+                >
+                  {label}
+                </button>
+                <p :if={@errors[:cutoff_date]} class="w-full text-[13px] text-bad" role="alert">{@errors[:cutoff_date]}</p>
+              </div>
+              <.everything_warning
+                :if={@params["mode"] in ["all", "none"]}
+                mode={@params["mode"]}
+                lookup={@lookup}
+                counted={@counted}
+                pause={@pause}
+                resolution={resolution(@profiles, @params)}
+              />
+            </fieldset>
+          </.card>
+          <div :if={!@compact} class="contents">
+            <SourceOptions.filters_card form={@options} params={@params} duration_errors={@duration_errors} />
+            <.card title="Kinds of videos" id="availability-card">
+              <SourceOptions.availability_rows form={@options} />
+            </.card>
+          </div>
+        </div>
+
+        <div class={step_class(:settings, @step, @compact)} id="step-settings">
+          <.card title="Quality and schedule">
+            <div class="border-t border-line px-5 py-4">
+              <label for="source_media_profile_id" class="mb-1.5 block text-sm font-medium text-fg">Media profile</label>
+              <div class="relative max-w-md">
+                <select id="source_media_profile_id" name="source[media_profile_id]" class="pf-input appearance-none pr-9">
+                  {Phoenix.HTML.Form.options_for_select(Enum.map(@profiles, &{&1.name, &1.id}), @params["media_profile_id"])}
+                </select>
+                <.icon
+                  name="hero-chevron-up-down-mini"
+                  class="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted"
+                />
+              </div>
+              <p class="mt-1.5 text-xs text-muted">Decides the quality, subtitles and file names.</p>
+              <p :if={@errors[:media_profile_id]} class="mt-1.5 text-[13px] text-bad" role="alert">
+                {@errors[:media_profile_id]}
+              </p>
+            </div>
+
+            <div class="flex items-start justify-between gap-4 border-t border-line px-5 py-4">
+              <div class="max-w-md">
+                <label for="source_fast_index" class="text-sm font-medium text-fg">Fast Indexing</label>
+                <p class="mt-1 text-[13px] leading-5 text-muted">
+                  Finds new videos within minutes of their upload.
+                </p>
+                <.api_key_note has_api_key={@has_api_key} path={@api_key_path} />
+              </div>
+              <label class="relative mt-1 inline-flex shrink-0 cursor-pointer items-center">
+                <input type="hidden" name="source[fast_index]" value="false" />
+                <input
+                  type="checkbox"
+                  id="source_fast_index"
+                  name="source[fast_index]"
+                  value="true"
+                  checked={@params["fast_index"] == "true"}
+                  role="switch"
+                  class="peer sr-only"
+                />
+                <span class="h-6 w-11 rounded-full bg-surface-3 transition-colors peer-checked:bg-accent peer-focus-visible:ring-2 peer-focus-visible:ring-accent/50">
+                </span>
+                <span class="absolute left-0.5 top-0.5 h-5 w-5 rounded-full bg-[#ffffff] shadow transition-transform peer-checked:translate-x-5">
                 </span>
               </label>
             </div>
-            <div :if={@params["mode"] == "date"} class="mt-3 flex flex-wrap items-center gap-2" id="cutoff-picker">
-              <input
-                type="date"
-                id="source_cutoff_date"
-                name="source[cutoff_date]"
-                value={@params["cutoff_date"]}
-                max={days_ago(0)}
-                aria-label="Download videos from this date on"
-                class="pf-input w-44"
-              />
-              <button
-                :for={{days, label} <- [{90, "Last 3 months"}, {365, "Last year"}]}
-                type="button"
-                phx-click="set_cutoff"
-                phx-value-days={days}
-                phx-target={@myself}
-                class={small_button()}
-              >
-                {label}
-              </button>
-              <p :if={@errors[:cutoff_date]} class="w-full text-[13px] text-bad" role="alert">{@errors[:cutoff_date]}</p>
+
+            <div :if={@params["fast_index"] != "true"} class="border-t border-line px-5 py-4" id="check-schedule">
+              <label for="source_index_frequency_minutes" class="mb-1.5 block text-sm font-medium text-fg">
+                Check for new videos
+              </label>
+              <div class="relative max-w-md">
+                <select
+                  id="source_index_frequency_minutes"
+                  name="source[index_frequency_minutes]"
+                  class="pf-input appearance-none pr-9"
+                >
+                  {Phoenix.HTML.Form.options_for_select(
+                    SourceHTML.friendly_index_frequencies(),
+                    @params["index_frequency_minutes"]
+                  )}
+                </select>
+                <.icon
+                  name="hero-chevron-up-down-mini"
+                  class="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted"
+                />
+              </div>
+              <p class="mt-1.5 text-xs text-muted">How often Pinchfork looks for new videos while Fast Indexing is off.</p>
             </div>
-            <.everything_warning
-              :if={@params["mode"] in ["all", "none"]}
-              mode={@params["mode"]}
-              lookup={@lookup}
-              counted={@counted}
-              pause={@pause}
-              resolution={resolution(@profiles, @params)}
+          </.card>
+
+          <SourceOptions.retention_card :if={!@compact} form={@options} />
+
+          <button
+            type="button"
+            phx-click="toggle_more"
+            phx-target={@myself}
+            id="toggle-more"
+            aria-expanded={to_string(@show_more)}
+            class="flex items-center gap-3 rounded-xl border border-line px-5 py-3.5 text-left hover:bg-surface-2"
+          >
+            <span class="flex-1">
+              <span class="block text-sm font-semibold text-fg">More options</span>
+              <span class="block text-[13px] leading-5 text-muted">
+                <%= if @compact do %>
+                  Filters, how long to keep videos, members-only videos, file names and cookies
+                <% else %>
+                  File names, cookies and video client
+                <% end %>
+              </span>
+            </span>
+            <.icon
+              name={if @show_more, do: "hero-chevron-up-mini", else: "hero-chevron-down-mini"}
+              class="h-5 w-5 text-muted"
             />
-          </fieldset>
-        </.card>
+          </button>
 
-        <.card title="How to download it">
-          <div class="border-t border-line px-5 py-4">
-            <label for="source_media_profile_id" class="mb-1.5 block text-sm font-medium text-fg">Media profile</label>
-            <div class="relative max-w-md">
-              <select id="source_media_profile_id" name="source[media_profile_id]" class="pf-input appearance-none pr-9">
-                {Phoenix.HTML.Form.options_for_select(Enum.map(@profiles, &{&1.name, &1.id}), @params["media_profile_id"])}
-              </select>
-              <.icon
-                name="hero-chevron-up-down-mini"
-                class="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted"
-              />
-            </div>
-            <p class="mt-1.5 text-xs text-muted">Decides the quality, subtitles and file names.</p>
-            <p :if={@errors[:media_profile_id]} class="mt-1.5 text-[13px] text-bad" role="alert">
-              {@errors[:media_profile_id]}
-            </p>
+          <div :if={@compact and @show_more} class="contents">
+            <SourceOptions.filters_card form={@options} params={@params} duration_errors={@duration_errors} />
+            <.card title="Kinds of videos" id="availability-card">
+              <SourceOptions.availability_rows form={@options} />
+            </.card>
+            <SourceOptions.retention_card form={@options} />
           </div>
-
-          <div class="flex items-start justify-between gap-4 border-t border-line px-5 py-4">
-            <div class="max-w-md">
-              <label for="source_fast_index" class="text-sm font-medium text-fg">Fast Indexing</label>
-              <p class="mt-1 text-[13px] leading-5 text-muted">
-                Finds new videos within minutes of their upload.
-              </p>
-              <.api_key_note has_api_key={@has_api_key} path={@api_key_path} />
-            </div>
-            <label class="relative mt-1 inline-flex shrink-0 cursor-pointer items-center">
-              <input type="hidden" name="source[fast_index]" value="false" />
-              <input
-                type="checkbox"
-                id="source_fast_index"
-                name="source[fast_index]"
-                value="true"
-                checked={@params["fast_index"] == "true"}
-                role="switch"
-                class="peer sr-only"
-              />
-              <span class="h-6 w-11 rounded-full bg-surface-3 transition-colors peer-checked:bg-accent peer-focus-visible:ring-2 peer-focus-visible:ring-accent/50">
-              </span>
-              <span class="absolute left-0.5 top-0.5 h-5 w-5 rounded-full bg-[#ffffff] shadow transition-transform peer-checked:translate-x-5">
-              </span>
-            </label>
-          </div>
-
-          <div :if={@params["fast_index"] != "true"} class="border-t border-line px-5 py-4" id="check-schedule">
-            <label for="source_index_frequency_minutes" class="mb-1.5 block text-sm font-medium text-fg">
-              Check for new videos
-            </label>
-            <div class="relative max-w-md">
-              <select
-                id="source_index_frequency_minutes"
-                name="source[index_frequency_minutes]"
-                class="pf-input appearance-none pr-9"
-              >
-                {Phoenix.HTML.Form.options_for_select(
-                  SourceHTML.friendly_index_frequencies(),
-                  @params["index_frequency_minutes"]
-                )}
-              </select>
-              <.icon
-                name="hero-chevron-up-down-mini"
-                class="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted"
-              />
-            </div>
-            <p class="mt-1.5 text-xs text-muted">How often Pinchfork looks for new videos while Fast Indexing is off.</p>
-          </div>
-        </.card>
+          <SourceOptions.files_card :if={@show_more} form={@options} profiles={@profiles} target={@myself} />
+          <SourceOptions.access_card :if={@show_more} form={@options} default_client={@default_client} />
+        </div>
 
         <p :if={@errors[:general]} class="text-sm text-bad" role="alert">{@errors[:general]}</p>
 
-        <div class="flex items-center justify-end gap-2">
+        <%!-- Enter in a text field presses the first submit button, so Next comes before Add --%>
+        <div class="flex flex-wrap items-center justify-end gap-2" id="source-form-buttons">
+          <button
+            :if={!@compact and @step != :channel}
+            type="button"
+            phx-click="go_to_step"
+            phx-value-step={if @step == :settings, do: "videos", else: "channel"}
+            phx-target={@myself}
+            class="mr-auto inline-flex h-10 items-center rounded-lg border border-line px-4 text-sm font-semibold text-fg hover:bg-surface-2"
+          >
+            Back
+          </button>
           {render_slot(@cancel)}
           <button
+            :if={!@compact and @step != :settings}
             type="submit"
-            phx-disable-with="Adding…"
-            class="inline-flex h-10 items-center gap-1.5 rounded-lg bg-accent px-5 text-sm font-semibold text-onaccent hover:opacity-90"
+            name="go"
+            value="next"
+            id="next-step"
+            class={["order-last", primary_button()]}
           >
-            <.icon name="hero-plus-mini" class="h-4 w-4" /> Add source
+            Next <.icon name="hero-arrow-right-mini" class="h-4 w-4" />
+          </button>
+          <button
+            :if={@compact or @step == :settings or match?({:ok, _}, @lookup)}
+            type="submit"
+            id="add-source"
+            phx-disable-with="Adding…"
+            title={if !@compact and @step != :settings, do: "Uses the usual settings for the rest"}
+            class={
+              if @compact or @step == :settings,
+                do: primary_button(),
+                else:
+                  "inline-flex h-10 items-center gap-1.5 rounded-lg border border-line px-4 text-sm font-semibold text-fg hover:bg-surface-2"
+            }
+          >
+            <.icon name="hero-plus-mini" class="h-4 w-4" />
+            {if @compact or @step == :settings, do: "Add source", else: "Add now"}
           </button>
         </div>
       </.form>
     </div>
     """
+  end
+
+  defp step_class(step, current, compact), do: if(compact or step == current, do: "flex flex-col gap-6", else: "hidden")
+
+  attr :step, :atom, required: true
+  attr :myself, :any, required: true
+
+  defp stepper(assigns) do
+    assigns = assign(assigns, steps: Enum.with_index(@steps, 1), current: step_number(assigns.step))
+
+    ~H"""
+    <nav aria-label="Steps">
+      <ol class="flex items-center gap-2" id="source-steps">
+        <li :for={{{step, label}, number} <- @steps} class="flex min-w-0 flex-1 items-center gap-2">
+          <button
+            type="button"
+            phx-click="go_to_step"
+            phx-value-step={step}
+            phx-target={@myself}
+            aria-current={if number == @current, do: "step"}
+            class={[
+              "flex w-full min-w-0 items-center gap-2.5 border-t-2 pt-2.5 text-left",
+              if(number <= @current, do: "border-accent", else: "border-line")
+            ]}
+          >
+            <span class={[
+              "grid h-6 w-6 shrink-0 place-items-center rounded-full text-xs font-semibold",
+              if(number <= @current, do: "bg-accent text-onaccent", else: "bg-surface-3 text-muted")
+            ]}>
+              <.icon :if={number < @current} name="hero-check-mini" class="h-4 w-4" />
+              {if number >= @current, do: number}
+            </span>
+            <span class={[
+              "truncate text-sm font-semibold",
+              if(number == @current, do: "text-fg", else: "hidden text-muted sm:inline")
+            ]}>
+              {label}
+            </span>
+          </button>
+        </li>
+      </ol>
+    </nav>
+    """
+  end
+
+  attr :step, :atom, required: true
+  attr :lookup, :any, required: true
+  attr :counted, :any, required: true
+  attr :params, :map, required: true
+
+  # What the later steps are about. Takes the focus when a step opens, which also scrolls up to it.
+  defp chosen(assigns) do
+    ~H"""
+    <div
+      id={"chosen-source-#{@step}"}
+      tabindex="-1"
+      phx-mounted={JS.focus()}
+      class="flex scroll-mt-72 items-center gap-2.5 text-sm text-muted focus:outline-none"
+    >
+      <.icon name="hero-tv-mini" class="h-4 w-4 shrink-0" />
+      <span class="truncate">
+        <span class="font-semibold text-fg">{first_filled([@params["custom_name"], @params["url"]])}</span>
+        <span :if={@counted}>· {count_text(@counted)}</span>
+        <span :if={@lookup == :loading}>· looking it up…</span>
+      </span>
+    </div>
+    """
+  end
+
+  defp first_filled(values), do: Enum.find(values, &(&1 not in [nil, ""]))
+
+  defp primary_button do
+    "inline-flex h-10 items-center gap-1.5 rounded-lg bg-accent px-5 text-sm font-semibold text-onaccent hover:opacity-90"
   end
 
   attr :has_api_key, :boolean, required: true

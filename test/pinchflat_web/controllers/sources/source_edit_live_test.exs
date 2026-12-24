@@ -15,29 +15,16 @@ defmodule PinchflatWeb.Sources.SourceEditLiveTest do
   end
 
   describe "the page" do
-    test "shows the everyday settings and hides the advanced ones", %{conn: conn, source: source} do
+    test "has everything on it, and a menu to get there", %{conn: conn, source: source} do
       {:ok, view, html} = live(conn, ~p"/sources/#{source}/edit")
 
       assert html =~ "Edit source"
       assert has_element?(view, ~s(#source_custom_name[value="Woodworking Weekly"]))
-      refute has_element?(view, "#filters-card")
       refute has_element?(view, "#source-form-save-bar")
-    end
 
-    test "opens advanced when the source already uses it", %{conn: conn} do
-      source = source_fixture(title_filter_regex: "tutorial")
-      {:ok, view, _html} = live(conn, ~p"/sources/#{source}/edit")
-
-      assert has_element?(view, "#filters-card")
-    end
-
-    test "Show advanced reveals filters, files and access", %{conn: conn, source: source} do
-      {:ok, view, _html} = live(conn, ~p"/sources/#{source}/edit")
-      view |> element("#toggle-advanced") |> render_click()
-
-      assert has_element?(view, "#filters-card")
-      assert has_element?(view, "#files-card")
-      assert has_element?(view, "#access-card")
+      for "#" <> id <- Regex.scan(~r/href="(#[a-z-]+-card)"/, html, capture: :all_but_first) |> List.flatten() do
+        assert has_element?(view, "section##{id}")
+      end
     end
   end
 
@@ -65,10 +52,9 @@ defmodule PinchflatWeb.Sources.SourceEditLiveTest do
       refute has_element?(view, "#source-form-save-bar")
     end
 
-    test "saving with hidden advanced fields leaves them alone", %{conn: conn} do
+    test "saving leaves other fields alone", %{conn: conn} do
       source = source_fixture(title_filter_regex: "tutorial", min_duration_seconds: 90)
       {:ok, view, _html} = live(conn, ~p"/sources/#{source}/edit")
-      view |> element("#toggle-advanced") |> render_click()
 
       view |> form("#source-form", source: %{custom_name: "Renamed"}) |> render_submit()
 
@@ -82,7 +68,6 @@ defmodule PinchflatWeb.Sources.SourceEditLiveTest do
   describe "fields" do
     test "durations are typed as minutes and seconds", %{conn: conn, source: source} do
       {:ok, view, _html} = live(conn, ~p"/sources/#{source}/edit")
-      view |> element("#toggle-advanced") |> render_click()
 
       view |> form("#source-form", source: %{min_duration: "1:30", max_duration: "1:02:00"}) |> render_submit()
 
@@ -100,7 +85,6 @@ defmodule PinchflatWeb.Sources.SourceEditLiveTest do
 
     test "explains a duration it can't read", %{conn: conn, source: source} do
       {:ok, view, _html} = live(conn, ~p"/sources/#{source}/edit")
-      view |> element("#toggle-advanced") |> render_click()
 
       html = view |> form("#source-form", source: %{min_duration: "a while"}) |> render_submit()
 
@@ -112,11 +96,10 @@ defmodule PinchflatWeb.Sources.SourceEditLiveTest do
       media_item_fixture(source_id: source.id, title: "Dovetail tutorial")
       media_item_fixture(source_id: source.id, title: "Shop tour")
       {:ok, view, _html} = live(conn, ~p"/sources/#{source}/edit")
-      view |> element("#toggle-advanced") |> render_click()
 
       view |> form("#source-form", source: %{title_filter_regex: "tutorial"}) |> render_change()
 
-      assert view |> element("#regex-matches") |> render() =~ ~r/Matches.*1.*of 2 indexed videos/s
+      assert view |> element("#regex-matches") |> render() =~ ~r/Matches.*1.*of 2 videos/s
     end
 
     test "Any date clears the cutoff date", %{conn: conn} do
@@ -189,6 +172,11 @@ defmodule PinchflatWeb.Sources.SourceEditLiveTest do
     view |> form("#source-form", source: %{fast_index: "false"}) |> render_change()
     assert has_element?(view, "#source_index_frequency_minutes option[selected][value='1440']")
 
+    # Changed their mind: back to how it was
+    view |> form("#source-form", source: %{fast_index: "true"}) |> render_change()
+    refute has_element?(view, "#source-form-save-bar")
+
+    view |> form("#source-form", source: %{fast_index: "false"}) |> render_change()
     view |> form("#source-form") |> render_submit()
     assert Repo.reload!(source).index_frequency_minutes == 1440
   end

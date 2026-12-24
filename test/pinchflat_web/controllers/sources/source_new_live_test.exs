@@ -293,4 +293,81 @@ defmodule PinchflatWeb.Sources.SourceNewLiveTest do
       assert Repo.one!(Source).index_frequency_minutes == 10_080
     end
   end
+
+  describe "step by step" do
+    setup do
+      stub(YtDlpRunnerMock, :run, fn _, _, _, _, _ -> channel_json() end)
+      :ok
+    end
+
+    defp visible_step(view) do
+      Enum.find(~w(channel videos settings), &(not has_element?(view, "#step-#{&1}.hidden")))
+    end
+
+    test "goes through the steps and saves what was set on each", %{conn: conn} do
+      {:ok, view, _html} = live(conn, ~p"/sources/new")
+      assert visible_step(view) == "channel"
+
+      view |> form("#source-form", source: %{url: @channel_url}) |> render_submit(%{"go" => "next"})
+      assert visible_step(view) == "videos"
+
+      view
+      |> form("#source-form",
+        source: %{min_duration: "1:30", title_filter_regex: "wood", download_members_videos: "false"}
+      )
+      |> render_submit(%{"go" => "next"})
+
+      assert visible_step(view) == "settings"
+      view |> element("#toggle-more") |> render_click()
+
+      view
+      |> form("#source-form", source: %{retention_period_days: "14", cookie_behaviour: "when_needed"})
+      |> render_submit()
+
+      source = Repo.one!(Source)
+      assert source.min_duration_seconds == 90
+      assert source.title_filter_regex == "wood"
+      assert source.retention_period_days == 14
+      assert source.cookie_behaviour == :when_needed
+      refute source.download_members_videos
+    end
+
+    test "stays on a step that isn't in order", %{conn: conn} do
+      {:ok, view, _html} = live(conn, ~p"/sources/new")
+
+      assert view |> form("#source-form") |> render_submit(%{"go" => "next"}) =~ "Paste a channel"
+      view |> element("#source-steps button", "Settings") |> render_click()
+      assert visible_step(view) == "channel"
+
+      view |> form("#source-form", source: %{url: @channel_url}) |> render_submit(%{"go" => "next"})
+      view |> form("#source-form", source: %{max_duration: "long"}) |> render_submit(%{"go" => "next"})
+      assert visible_step(view) == "videos"
+      assert has_element?(view, "[role=alert]", "another look")
+    end
+
+    test "can be added right after the channel is found", %{conn: conn} do
+      {:ok, view, _html} = live(conn, ~p"/sources/new")
+      refute has_element?(view, "#add-source")
+
+      view |> form("#source-form", source: %{url: @channel_url}) |> render_change()
+      render_async(view)
+      assert has_element?(view, "#add-source", "Add now")
+
+      view |> form("#source-form") |> render_submit()
+      assert Repo.one!(Source).download_cutoff_date == Date.add(Date.utc_today(), -30)
+    end
+
+    test "copies every option from another source", %{conn: conn} do
+      template = source_fixture(min_duration_seconds: 125, title_filter_regex: "a", retention_period_days: 3)
+      {:ok, view, _html} = live(conn, ~p"/sources/new?template_id=#{template.id}")
+
+      assert has_element?(view, "#source_min_duration[value='2:05']")
+      view |> form("#source-form", source: %{url: @channel_url, retention_period_days: ""}) |> render_submit()
+
+      source = Repo.get_by!(Source, original_url: @channel_url)
+      assert source.min_duration_seconds == 125
+      assert source.title_filter_regex == "a"
+      assert source.retention_period_days == nil
+    end
+  end
 end
