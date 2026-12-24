@@ -1,0 +1,5 @@
+# The same line endings on every system. A Windows checkout would otherwise turn the shell
+# scripts into files that Linux containers can't run.
+* text=auto eol=lf
+*.bat text eol=crlf
+*.cmd text eol=crlf

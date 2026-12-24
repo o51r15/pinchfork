@@ -1,0 +1,88 @@
+name: Build for Windows
+
+# Compiles, tests and builds a release on Windows. It publishes nothing.
+on:
+  push:
+    branches:
+      - windows
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  windows:
+    name: Compile, test and build on Windows
+    runs-on: windows-2022
+    timeout-minutes: 60
+    env:
+      POSTGRES_ZIP: postgresql-16.10-1-windows-x64-binaries.zip
+      POSTGRES_SHA256: ebb3b6af4fa69dea9951b66855bc4d42dc04e56ccb9aa7024ce3c58bd89d6b0c
+      DATABASE_URL: ecto://postgres:postgres@127.0.0.1:5477/pinchflat
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v5
+
+      # The same versions as docker/selfhosted.Dockerfile
+      - name: Set up Erlang and Elixir
+        uses: erlef/setup-beam@v1
+        with:
+          otp-version: '27.2.4'
+          elixir-version: '1.18.4'
+          version-type: strict
+
+      - name: Set up Node
+        uses: actions/setup-node@v5
+        with:
+          node-version: '20'
+          package-manager-cache: false
+
+      - name: Start PostgreSQL 16
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          curl.exe -sSfL "https://get.enterprisedb.com/postgresql/$env:POSTGRES_ZIP" -o "$env:RUNNER_TEMP\pg.zip"
+          $hash = (Get-FileHash "$env:RUNNER_TEMP\pg.zip").Hash.ToLower()
+          if ($hash -ne $env:POSTGRES_SHA256) { throw "The PostgreSQL download changed: $hash" }
+          & "$env:SystemRoot\System32\tar.exe" -xf "$env:RUNNER_TEMP\pg.zip" -C $env:RUNNER_TEMP --exclude "*pgAdmin 4*"
+          $bin = "$env:RUNNER_TEMP\pgsql\bin"
+          $data = "$env:RUNNER_TEMP\pgdata"
+          Set-Content "$env:RUNNER_TEMP\pw" 'postgres' -NoNewline
+          & "$bin\initdb.exe" -D $data -U postgres -A scram-sha-256 "--pwfile=$env:RUNNER_TEMP\pw" -E UTF8 --locale=C
+          if ($LASTEXITCODE) { throw 'initdb failed' }
+          & "$bin\pg_ctl.exe" -D $data -o '-p 5477' -l "$env:RUNNER_TEMP\pg.log" -w start
+          if ($LASTEXITCODE) { throw 'PostgreSQL did not start' }
+          Add-Content $env:GITHUB_PATH $bin
+
+      - name: Get dependencies
+        shell: bash
+        run: |
+          mix local.hex --force
+          mix local.rebar --force
+          mix deps.get
+
+      - name: Run migrations and tests
+        shell: bash
+        env:
+          MIX_ENV: test
+        run: |
+          mix ecto.create
+          mix ecto.migrate
+          mix test 2>&1 | tee "$RUNNER_TEMP/test.log" || true
+          elixir tooling/windows/check_tests.exs "$RUNNER_TEMP/test.log"
+
+      - name: Build the release
+        shell: bash
+        env:
+          MIX_ENV: prod
+        run: |
+          npm install --global yarn@1.22.22
+          yarn --cwd assets install --frozen-lockfile
+          mix assets.deploy
+          mix release
+          test -f _build/prod/rel/pinchflat/bin/pinchflat.bat
