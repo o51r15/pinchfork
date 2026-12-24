@@ -111,6 +111,7 @@ defmodule PinchflatWeb.CustomComponents.UiComponents do
   attr :help, :string, default: nil
   attr :for, :string, default: nil
   attr :env, :string, default: nil, doc: "name of the env var that controls this setting"
+  slot :note, doc: "more help, for when it needs a link"
   slot :inner_block, required: true
 
   def settings_row(assigns) do
@@ -119,6 +120,7 @@ defmodule PinchflatWeb.CustomComponents.UiComponents do
       <div class="min-w-[220px] max-w-sm flex-1">
         <label for={@for} class="text-sm font-medium text-fg">{@label}</label>
         <p :if={@help} class="mt-1 text-[13px] leading-5 text-muted">{@help}</p>
+        {render_slot(@note)}
         <p :if={@env} class="mt-1.5">
           <span class="pf-chip border border-line font-medium text-muted">
             Set by environment · <code class="font-mono">{@env}</code>

@@ -13,6 +13,7 @@ defmodule PinchflatWeb.Sources.SourceEditLive do
   alias Pinchflat.Repo
   alias Pinchflat.Sources
   alias Pinchflat.Sources.SourceLink
+  alias PinchflatWeb.Sources.SourceFormComponent
   alias Pinchflat.Profiles
   alias Pinchflat.Settings
   alias Pinchflat.Sources.Source
@@ -61,7 +62,7 @@ defmodule PinchflatWeb.Sources.SourceEditLive do
 
   @impl true
   def handle_event("validate", %{"source" => incoming}, socket) do
-    {:noreply, apply_params(socket, Map.merge(socket.assigns.params, incoming))}
+    {:noreply, apply_params(socket, socket.assigns.params |> Map.merge(incoming) |> restore_schedule(socket))}
   end
 
   def handle_event("set_cutoff", %{"days" => days}, socket) do
@@ -119,6 +120,17 @@ defmodule PinchflatWeb.Sources.SourceEditLive do
            |> assign_changeset(Map.put(changeset, :action, :update))}
       end
     end
+  end
+
+  # Fast Indexing makes the regular check monthly. Without it, that's how long new videos would
+  # take to show up, so switching it off goes back to the default.
+  defp restore_schedule(params, socket) do
+    switched_off? = fast_index_on?(socket.assigns.form) and params["fast_index"] in ["false", false]
+    monthly = to_string(Source.index_frequency_when_fast_indexing())
+
+    if switched_off? and to_string(params["index_frequency_minutes"]) == monthly,
+      do: Map.put(params, "index_frequency_minutes", to_string(SourceHTML.default_index_frequency())),
+      else: params
   end
 
   defp apply_params(socket, params) do
@@ -316,7 +328,12 @@ defmodule PinchflatWeb.Sources.SourceEditLive do
         </.card>
 
         <.card title="Checking for new videos">
-          <.settings_row label="Fast Indexing" for="source_fast_index" help={fast_index_help(@has_api_key)}>
+          <.settings_row
+            label="Fast Indexing"
+            for="source_fast_index"
+            help="Finds new videos within minutes of their upload."
+          >
+            <:note><SourceFormComponent.api_key_note has_api_key={@has_api_key} /></:note>
             <.switch field={@form[:fast_index]} />
           </.settings_row>
           <.settings_row
@@ -590,12 +607,6 @@ defmodule PinchflatWeb.Sources.SourceEditLive do
   end
 
   defp fast_index_on?(form), do: Phoenix.HTML.Form.normalize_value("checkbox", form[:fast_index].value)
-
-  defp fast_index_help(true), do: "Checks for new uploads every few minutes using your YouTube API key."
-
-  defp fast_index_help(false),
-    do:
-      "Checks for new uploads every few minutes using YouTube's RSS feeds. An API key in Settings › YouTube Access makes it more reliable."
 
   defp type_label(:playlist), do: "A playlist"
   defp type_label(_), do: "A channel"

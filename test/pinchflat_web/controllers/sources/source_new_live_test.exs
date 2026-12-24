@@ -262,4 +262,35 @@ defmodule PinchflatWeb.Sources.SourceNewLiveTest do
        playlist_title: "Woodworking Weekly - Videos"
      })}
   end
+
+  describe "the note about the API key" do
+    test "links to where a key is added when there is none", %{conn: conn} do
+      Pinchflat.Settings.set(youtube_api_key: nil)
+      {:ok, view, _html} = live(conn, ~p"/sources/new")
+      assert has_element?(view, "#api-key-note a[href='/settings/youtube']", "Add a key")
+    end
+
+    test "says the key is used when there is one", %{conn: conn} do
+      Pinchflat.Settings.set(youtube_api_key: "abc")
+      {:ok, view, _html} = live(conn, ~p"/sources/new")
+      assert has_element?(view, "#api-key-note", "Uses your YouTube API key")
+      refute has_element?(view, "#api-key-note a")
+    end
+  end
+
+  describe "the schedule" do
+    test "is there while Fast Indexing is off, and saved", %{conn: conn} do
+      stub(YtDlpRunnerMock, :run, fn _, _, _, _, _ -> channel_json() end)
+      {:ok, view, _html} = live(conn, ~p"/sources/new")
+      assert has_element?(view, "#check-schedule option[selected][value='1440']")
+
+      view |> form("#source-form", source: %{fast_index: "true"}) |> render_change()
+      refute has_element?(view, "#check-schedule")
+
+      view |> form("#source-form", source: %{fast_index: "false"}) |> render_change()
+      view |> form("#source-form", source: %{url: @channel_url, index_frequency_minutes: "10080"}) |> render_submit()
+
+      assert Repo.one!(Source).index_frequency_minutes == 10_080
+    end
+  end
 end

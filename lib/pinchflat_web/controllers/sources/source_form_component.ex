@@ -22,6 +22,7 @@ defmodule PinchflatWeb.Sources.SourceFormComponent do
   alias Pinchflat.YtDlp.ErrorText
   alias Pinchflat.Sources.SourceLink
   alias Pinchflat.Sources.SizeEstimate
+  alias PinchflatWeb.Sources.SourceHTML
 
   @recent_days 30
   # From here on "All videos" deserves a second look
@@ -47,7 +48,8 @@ defmodule PinchflatWeb.Sources.SourceFormComponent do
       "media_profile_id" => to_string((template && template.media_profile_id) || hd(assigns.profiles).id),
       "mode" => template_mode(template),
       "cutoff_date" => to_string((template && template.download_cutoff_date) || ""),
-      "fast_index" => to_string((template && template.fast_index) || false)
+      "fast_index" => to_string((template && template.fast_index) || false),
+      "index_frequency_minutes" => to_string(template_frequency(template))
     }
 
     socket =
@@ -57,7 +59,8 @@ defmodule PinchflatWeb.Sources.SourceFormComponent do
         profiles: assigns.profiles,
         template: template,
         cancel: assigns[:cancel] || [],
-        class: assigns[:class]
+        class: assigns[:class],
+        api_key_path: assigns[:api_key_path] || ~p"/settings/youtube"
       )
       |> assign(
         has_api_key: Settings.get!(:youtube_api_key) not in [nil, ""],
@@ -216,7 +219,8 @@ defmodule PinchflatWeb.Sources.SourceFormComponent do
           "original_url" => url,
           "custom_name" => blank_to_nil(params["custom_name"]),
           "media_profile_id" => params["media_profile_id"],
-          "fast_index" => params["fast_index"] == "true"
+          "fast_index" => params["fast_index"] == "true",
+          "index_frequency_minutes" => params["index_frequency_minutes"]
         })
         |> Map.merge(mode_attrs)
 
@@ -244,6 +248,10 @@ defmodule PinchflatWeb.Sources.SourceFormComponent do
     |> Map.take(@template_fields)
     |> Map.new(fn {key, value} -> {to_string(key), value} end)
   end
+
+  # With Fast Indexing on, the stored one is the monthly catch-up and nobody's choice
+  defp template_frequency(%{fast_index: false, index_frequency_minutes: minutes}), do: minutes
+  defp template_frequency(_), do: SourceHTML.default_index_frequency()
 
   defp template_mode(nil), do: "recent"
   defp template_mode(%{download_media: false}), do: "none"
@@ -411,11 +419,9 @@ defmodule PinchflatWeb.Sources.SourceFormComponent do
             <div class="max-w-md">
               <label for="source_fast_index" class="text-sm font-medium text-fg">Fast Indexing</label>
               <p class="mt-1 text-[13px] leading-5 text-muted">
-                Finds new videos within minutes instead of once a day.
-                <span :if={!@has_api_key}>
-                  Works without setting anything up; an API key in Settings › YouTube Access makes it more reliable.
-                </span>
+                Finds new videos within minutes of their upload.
               </p>
+              <.api_key_note has_api_key={@has_api_key} path={@api_key_path} />
             </div>
             <label class="relative mt-1 inline-flex shrink-0 cursor-pointer items-center">
               <input type="hidden" name="source[fast_index]" value="false" />
@@ -434,6 +440,29 @@ defmodule PinchflatWeb.Sources.SourceFormComponent do
               </span>
             </label>
           </div>
+
+          <div :if={@params["fast_index"] != "true"} class="border-t border-line px-5 py-4" id="check-schedule">
+            <label for="source_index_frequency_minutes" class="mb-1.5 block text-sm font-medium text-fg">
+              Check for new videos
+            </label>
+            <div class="relative max-w-md">
+              <select
+                id="source_index_frequency_minutes"
+                name="source[index_frequency_minutes]"
+                class="pf-input appearance-none pr-9"
+              >
+                {Phoenix.HTML.Form.options_for_select(
+                  SourceHTML.friendly_index_frequencies(),
+                  @params["index_frequency_minutes"]
+                )}
+              </select>
+              <.icon
+                name="hero-chevron-up-down-mini"
+                class="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted"
+              />
+            </div>
+            <p class="mt-1.5 text-xs text-muted">How often Pinchfork looks for new videos while Fast Indexing is off.</p>
+          </div>
         </.card>
 
         <p :if={@errors[:general]} class="text-sm text-bad" role="alert">{@errors[:general]}</p>
@@ -450,6 +479,26 @@ defmodule PinchflatWeb.Sources.SourceFormComponent do
         </div>
       </.form>
     </div>
+    """
+  end
+
+  attr :has_api_key, :boolean, required: true
+  attr :path, :string, default: "/settings/youtube"
+
+  @doc """
+  Says whether Fast Indexing uses an API key, with a link to add one. The link opens a new tab, so
+  what's been filled in here stays.
+  """
+  def api_key_note(assigns) do
+    ~H"""
+    <p class="mt-1 text-[13px] leading-5 text-muted" id="api-key-note">
+      <%= if @has_api_key do %>
+        Uses your YouTube API key.
+      <% else %>
+        Works without an API key, using YouTube's public feeds. A key makes it more reliable.
+        <.link href={@path} target="_blank" class="font-medium text-accent hover:underline">Add a key</.link>
+      <% end %>
+    </p>
     """
   end
 

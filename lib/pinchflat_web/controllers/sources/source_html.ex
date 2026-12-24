@@ -3,6 +3,9 @@ defmodule PinchflatWeb.Sources.SourceHTML do
 
   embed_templates "source_html/*"
 
+  @doc "Once a day, in minutes"
+  def default_index_frequency, do: 24 * 60
+
   def friendly_index_frequencies do
     [
       {"Only once when first created", -1},

@@ -270,6 +270,7 @@ defmodule PinchflatWeb.Setup.SetupLive do
       module={SourceFormComponent}
       id="setup-source-form"
       profiles={@profiles}
+      api_key_path={~p"/setup/youtube"}
       class="mt-5"
     >
       <:cancel>

@@ -166,4 +166,30 @@ defmodule PinchflatWeb.Sources.SourceEditLiveTest do
       assert Repo.reload!(source).media_profile_id == other.id
     end
   end
+
+  describe "the note about the API key" do
+    test "links to where a key is added when there is none", %{conn: conn} do
+      Pinchflat.Settings.set(youtube_api_key: nil)
+      {:ok, view, _html} = live(conn, ~p"/sources/#{Pinchflat.SourcesFixtures.source_fixture()}/edit")
+      assert has_element?(view, "#api-key-note a[href='/settings/youtube']", "Add a key")
+    end
+
+    test "says the key is used when there is one", %{conn: conn} do
+      Pinchflat.Settings.set(youtube_api_key: "abc")
+      {:ok, view, _html} = live(conn, ~p"/sources/#{Pinchflat.SourcesFixtures.source_fixture()}/edit")
+      assert has_element?(view, "#api-key-note", "Uses your YouTube API key")
+      refute has_element?(view, "#api-key-note a")
+    end
+  end
+
+  test "switching Fast Indexing off goes back to a daily check", %{conn: conn} do
+    source = Pinchflat.SourcesFixtures.source_fixture(fast_index: true, index_frequency_minutes: 43_200)
+    {:ok, view, _html} = live(conn, ~p"/sources/#{source}/edit")
+
+    view |> form("#source-form", source: %{fast_index: "false"}) |> render_change()
+    assert has_element?(view, "#source_index_frequency_minutes option[selected][value='1440']")
+
+    view |> form("#source-form") |> render_submit()
+    assert Repo.reload!(source).index_frequency_minutes == 1440
+  end
 end
