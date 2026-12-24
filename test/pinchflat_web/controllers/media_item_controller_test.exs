@@ -322,6 +322,40 @@ defmodule PinchflatWeb.MediaItemControllerTest do
     end
   end
 
+  describe "streaming media when only the end is asked for, or a part that isn't there" do
+    setup do
+      media_item = media_item_with_attachments()
+
+      %{media_item: media_item, size: File.stat!(media_item.media_filepath).size}
+    end
+
+    defp stream(conn, media_item, range) do
+      conn |> put_req_header("range", range) |> get(~p"/media/#{media_item.uuid}/stream")
+    end
+
+    test "sends the last part", %{conn: conn, media_item: media_item, size: size} do
+      conn = stream(conn, media_item, "bytes=-20")
+
+      assert byte_size(response(conn, 206)) == 20
+      assert get_resp_header(conn, "content-range") == ["bytes #{size - 20}-#{size - 1}/#{size}"]
+    end
+
+    test "says how long the file is", %{conn: conn, media_item: media_item, size: size} do
+      for range <- ["bytes=#{size}-", "bytes=50-10", "bytes=#{size * 2}-#{size * 3}"] do
+        conn = stream(conn, media_item, range)
+
+        assert response(conn, 416) == ""
+        assert get_resp_header(conn, "content-range") == ["bytes */#{size}"]
+      end
+    end
+
+    test "answers 404 for a video that isn't downloaded", %{conn: conn} do
+      media_item = media_item_fixture(%{media_filepath: nil})
+
+      assert conn |> get(~p"/media/#{media_item.uuid}/stream") |> response(404)
+    end
+  end
+
   describe "streaming media when range is invalid or not present" do
     setup do
       media_item = media_item_with_attachments()
@@ -336,7 +370,6 @@ defmodule PinchflatWeb.MediaItemControllerTest do
 
       assert conn.status == 200
       assert {"content-length", to_string(filesize)} in conn.resp_headers
-      assert {"content-range", "bytes 0-#{filesize - 1}/#{filesize}"} in conn.resp_headers
       assert {"content-disposition", "inline; filename=\"#{media_item.title}\""} in conn.resp_headers
     end
 

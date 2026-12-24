@@ -45,7 +45,8 @@ defmodule PinchflatWeb.Endpoint do
     log: {__MODULE__, :log_level, []}
 
   plug Plug.Parsers,
-    parsers: [:urlencoded, :multipart, :json],
+    # A little more than the 10 MB a poster can be, so a bigger one gets a proper answer
+    parsers: [:urlencoded, {:multipart, length: 16_000_000, file_length: 16_000_000}, :json],
     pass: ["*/*"],
     json_decoder: Phoenix.json_library()
 
@@ -87,11 +88,19 @@ defmodule PinchflatWeb.Endpoint do
   # the extension from the path so that the correct route is matched, regardless
   # of the provided extension.
   #
-  # This has the downside of in-app generated verified routes not working with
-  # extensions so this behaviour may change in the future.
-  defp strip_trailing_extension(%{path_info: []} = conn, _opts), do: conn
-
+  # Only for the addresses podcast apps use. Anywhere else a dot is part of the name, like a
+  # backup's file name.
   defp strip_trailing_extension(conn, _opts) do
+    if feed_path?(conn.path_info), do: do_strip_trailing_extension(conn), else: conn
+  end
+
+  defp feed_path?(["sources", "opml" <> _]), do: true
+  defp feed_path?(["sources", _uuid, "feed" <> _]), do: true
+  defp feed_path?(["media", _uuid, "episode_image" <> _]), do: true
+  defp feed_path?(["media", _uuid, "stream" <> _]), do: true
+  defp feed_path?(_path_info), do: false
+
+  defp do_strip_trailing_extension(conn) do
     path =
       conn.path_info
       |> List.last()

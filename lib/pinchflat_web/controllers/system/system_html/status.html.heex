@@ -7,7 +7,7 @@
       type="button"
       class="inline-flex h-9 items-center gap-1.5 rounded-lg border border-line px-3.5 text-sm font-semibold text-fg hover:bg-surface-2"
       x-data="{ copied: false }"
-      x-on:click={"navigator.clipboard.writeText(#{Jason.encode!(@diagnostic_info)}).then(() => { copied = true; setTimeout(() => copied = false, 2000) })"}
+      x-on:click={"copyTextToClipboard(#{Jason.encode!(@diagnostic_info)}).then(() => { copied = true; setTimeout(() => copied = false, 2000) })"}
     >
       <.icon name="hero-clipboard-document-mini" class="h-4 w-4" />
       <span x-text="copied ? 'Copied' : 'Copy diagnostic info'">Copy diagnostic info</span>

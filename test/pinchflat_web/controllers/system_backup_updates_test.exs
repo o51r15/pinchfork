@@ -37,6 +37,16 @@ defmodule PinchflatWeb.SystemBackupUpdatesTest do
       assert html =~ "gunzip -c pinchfork-backup-2026-11-25T10-00-00.sql.gz"
     end
 
+    test "Delete deletes the backup", %{conn: conn, dir: dir} do
+      name = "pinchfork-backup-2026-11-25T10-00-00.sql.gz"
+      File.write!(Path.join(dir, name), "x")
+
+      conn = delete(conn, ~p"/system/backup/#{name}")
+
+      assert redirected_to(conn) == ~p"/system/backup"
+      refute File.exists?(Path.join(dir, name))
+    end
+
     test "warns and disables Back up now when the folder is missing", %{conn: conn, dir: dir} do
       Application.put_env(:pinchflat, :backup_directory, Path.join(dir, "gone"))
       html = conn |> get(~p"/system/backup") |> html_response(200)

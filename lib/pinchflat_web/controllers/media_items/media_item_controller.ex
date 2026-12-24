@@ -144,7 +144,7 @@ defmodule PinchflatWeb.MediaItems.MediaItemController do
   def stream(conn, %{"uuid" => uuid}) do
     media_item = Repo.get_by!(MediaItem, uuid: uuid)
 
-    if File.exists?(media_item.media_filepath) do
+    if media_item.media_filepath && File.exists?(media_item.media_filepath) do
       file_size = File.stat!(media_item.media_filepath).size
       mime_type = MIME.from_path(media_item.media_filepath)
 
@@ -166,52 +166,40 @@ defmodule PinchflatWeb.MediaItems.MediaItemController do
           |> put_resp_header("content-disposition", "inline; filename=\"#{safe_title}\"")
           |> send_file(206, media_item.media_filepath, start_pos, length)
 
-        {:error, :invalid_range} ->
-          Logger.debug("Invalid range request for media item: #{media_item.uuid} - serving full file")
-
+        # The whole file: no part was asked for, or not in a way we understand
+        :whole_file ->
           conn
           |> put_resp_content_type(mime_type)
           |> put_resp_header("accept-ranges", "bytes")
-          |> put_resp_header("content-range", "bytes 0-#{file_size - 1}/#{file_size}")
           |> put_resp_header("content-length", to_string(file_size))
           |> put_resp_header("content-disposition", "inline; filename=\"#{safe_title}\"")
           |> send_file(200, media_item.media_filepath)
+
+        # A part that isn't there. The header tells the player how long the file really is.
+        :unsatisfiable ->
+          conn
+          |> put_resp_header("content-range", "bytes */#{file_size}")
+          |> send_resp(416, "")
       end
     else
       send_resp(conn, 404, "File not found")
     end
   end
 
+  # One range, as described in RFC 9110: "0-499", "500-" (to the end) or "-500" (the last 500)
   defp parse_range(conn, file_size) do
-    with [range_header | _] <- get_req_header(conn, "range"),
-         ["bytes", range] <- String.split(range_header, "="),
-         [start_pos, end_pos] <- String.split(range, "-") do
-      validate_range(start_pos, end_pos, file_size)
+    with [header | _] <- get_req_header(conn, "range"),
+         [_, first, last] when first != "" or last != "" <- Regex.run(~r/^bytes=(\d*)-(\d*)$/, header) do
+      case {first, last} do
+        {"", last} -> check_range(max(file_size - String.to_integer(last), 0), file_size - 1, file_size)
+        {first, ""} -> check_range(String.to_integer(first), file_size - 1, file_size)
+        {first, last} -> check_range(String.to_integer(first), min(String.to_integer(last), file_size - 1), file_size)
+      end
     else
-      _ -> {:error, :invalid_range}
+      _ -> :whole_file
     end
   end
 
-  defp validate_range(start_pos, end_pos, file_size) do
-    case {Integer.parse(start_pos), Integer.parse(end_pos)} do
-      {:error, :error} ->
-        {:error, :invalid_range}
-
-      {{start_pos, _}, :error} ->
-        {:ok, {start_pos, file_size - 1}}
-
-      # See RFC7233
-      {{start_pos, _}, {end_pos, _}} when end_pos >= file_size ->
-        {:ok, {start_pos, file_size - 1}}
-
-      {{start_pos, _}, {end_pos, _}} ->
-        {:ok, {start_pos, end_pos}}
-
-      # B2: catch-all for any unmatched combination (e.g. non-numeric start with numeric end).
-      # Without this, Integer.parse returning {:error, {n, ""}} raises CaseClauseError
-      # on this unauthenticated public endpoint.
-      _ ->
-        {:error, :invalid_range}
-    end
-  end
+  defp check_range(first, last, file_size) when first < file_size and first <= last, do: {:ok, {first, last}}
+  defp check_range(_first, _last, _file_size), do: :unsatisfiable
 end

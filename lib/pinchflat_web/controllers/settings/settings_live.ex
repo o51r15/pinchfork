@@ -594,7 +594,7 @@ defmodule PinchflatWeb.Settings.SettingsLive do
         description="Optional. Lets Fast Indexing check for new uploads every few minutes instead of waiting for the next full index."
       >
         <:actions>
-          <.docs_link href="https://github.com/kieraneglin/pinchflat/wiki/Generating-a-YouTube-API-key" />
+          <.docs_link href="https://github.com/o51r15/pinchfork/wiki/Generating-a-YouTube-API-key" />
         </:actions>
         <.settings_row
           label="API key"
@@ -925,7 +925,7 @@ defmodule PinchflatWeb.Settings.SettingsLive do
             <button
               type="button"
               class={small_button()}
-              x-on:click="navigator.clipboard.writeText(url).then(() => { copied = true; setTimeout(() => copied = false, 2000) })"
+              x-on:click="copyTextToClipboard(url).then(() => { copied = true; setTimeout(() => copied = false, 2000) })"
             >
               <.icon name="hero-clipboard-document-mini" class="h-4 w-4" />
               <span x-text="copied ? 'Copied' : 'Copy link'">Copy link</span>
@@ -1075,7 +1075,7 @@ defmodule PinchflatWeb.Settings.SettingsLive do
           <button
             type="button"
             class={small_button()}
-            x-on:click={"navigator.clipboard.writeText(#{Jason.encode!(@diagnostics)}).then(() => { copied = true; setTimeout(() => copied = false, 2000) })"}
+            x-on:click={"copyTextToClipboard(#{Jason.encode!(@diagnostics)}).then(() => { copied = true; setTimeout(() => copied = false, 2000) })"}
           >
             <.icon name="hero-clipboard-document-mini" class="h-4 w-4" />
             <span x-text="copied ? 'Copied' : 'Copy diagnostic info'">Copy diagnostic info</span>

@@ -169,7 +169,7 @@
             role="menuitem"
             class={[menu_item_class(), "w-full"]}
             x-data="{ copied: false }"
-            x-on:click={"navigator.clipboard.writeText(#{Jason.encode!(rss_feed_url(@conn, @source))}).then(() => { copied = true; setTimeout(() => copied = false, 2000) })"}
+            x-on:click={"copyTextToClipboard(#{Jason.encode!(rss_feed_url(@conn, @source))}).then(() => { copied = true; setTimeout(() => copied = false, 2000) })"}
           >
             <.icon name="hero-rss-mini" class="h-4 w-4 text-muted" />
             <span x-text="copied ? 'Copied' : 'Copy podcast feed link'">Copy podcast feed link</span>
@@ -179,7 +179,7 @@
             role="menuitem"
             class={[menu_item_class(), "w-full"]}
             x-data="{ copied: false }"
-            x-on:click={"navigator.clipboard.writeText(#{Jason.encode!(Jason.Formatter.pretty_print(Phoenix.json_library().encode!(@source)))}).then(() => { copied = true; setTimeout(() => copied = false, 2000) })"}
+            x-on:click={"copyTextToClipboard(#{Jason.encode!(Jason.Formatter.pretty_print(Phoenix.json_library().encode!(@source)))}).then(() => { copied = true; setTimeout(() => copied = false, 2000) })"}
           >
             <.icon name="hero-code-bracket-mini" class="h-4 w-4 text-muted" />
             <span x-text="copied ? 'Copied' : 'Copy settings as JSON'">Copy settings as JSON</span>

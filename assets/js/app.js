@@ -36,6 +36,17 @@ let liveSocket = new LiveSocket(document.body.dataset.socketPath, Socket, {
       if (from._x_dataStack) {
         window.Alpine.clone(from, to)
       }
+
+      // What Alpine changed on elements outside a component of their own (the menu and its
+      // backdrop, which belong to the page's <body>). LiveView only knows the HTML from the
+      // server, so without this it undoes the changes: the backdrop came back over the page.
+      if (from.hasAttribute('x-show')) {
+        to.style.display = from.style.display
+        if (!from.hasAttribute('x-cloak')) to.removeAttribute('x-cloak')
+      }
+      if (from.hasAttribute('data-keep-class')) {
+        to.className = from.className
+      }
     }
   },
   hooks: {

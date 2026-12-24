@@ -102,6 +102,19 @@ defmodule Pinchflat.Podcasts.RssFeedBuilderTest do
       refute String.contains?(res, ~s(<title>#{pending_media.title}</title>))
     end
 
+    test "stays readable whatever a title or description contains", %{source: source} do
+      media_item_with_attachments(%{
+        source_id: source.id,
+        title: "Bell \a and <tags> & \"quotes\"",
+        description: "Ends early ]]> or not \v & \u{FFFF} 🎬"
+      })
+
+      xml = RssFeedBuilder.build(source)
+
+      assert {_document, _rest} = xml |> :binary.bin_to_list() |> :xmerl_scan.string(quiet: true)
+      assert xml =~ "🎬"
+    end
+
     test "returns XML for static media attributes", %{source: source} do
       media_item = media_item_with_attachments(%{source_id: source.id})
 
@@ -114,7 +127,7 @@ defmodule Pinchflat.Podcasts.RssFeedBuilderTest do
       assert String.contains?(item_xml, ~s(<description>#{media_item.description}</description>))
       assert String.contains?(item_xml, ~s(<itunes:author>#{source.custom_name}</itunes:author>))
       assert String.contains?(item_xml, ~s(<itunes:subtitle>#{media_item.title}</itunes:subtitle>))
-      assert String.contains?(item_xml, ~s(<itunes:summary><![CDATA[#{media_item.description}]]></itunes:summary>))
+      assert String.contains?(item_xml, ~s(<itunes:summary>#{media_item.description}</itunes:summary>))
     end
 
     test "returns pubDate based off the media's uploaded_at", %{source: source} do

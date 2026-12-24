@@ -75,7 +75,7 @@ defmodule PinchflatWeb.System.SystemHTML do
       <button
         type="button"
         class="absolute right-2 top-2 inline-flex h-7 items-center gap-1 rounded-md border border-line bg-surface px-2 text-xs font-semibold text-fg hover:bg-surface-3"
-        x-on:click={"navigator.clipboard.writeText(#{Jason.encode!(@text)}).then(() => { copied = true; setTimeout(() => copied = false, 2000) })"}
+        x-on:click={"copyTextToClipboard(#{Jason.encode!(@text)}).then(() => { copied = true; setTimeout(() => copied = false, 2000) })"}
       >
         <.icon name="hero-clipboard-document-mini" class="h-3.5 w-3.5" />
         <span x-text="copied ? 'Copied' : 'Copy'">Copy</span>
