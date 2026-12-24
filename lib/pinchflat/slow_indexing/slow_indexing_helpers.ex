@@ -15,6 +15,7 @@ defmodule Pinchflat.SlowIndexing.SlowIndexingHelpers do
   alias Pinchflat.Sources
   alias Pinchflat.Sources.Source
   alias Pinchflat.Media.MediaItem
+  alias Pinchflat.Media.AvailabilityPolicy
   alias Pinchflat.YtDlp.MediaCollection
   alias Pinchflat.Utils.FilesystemUtils
   alias Pinchflat.Downloading.DownloadingHelpers
@@ -24,9 +25,6 @@ defmodule Pinchflat.SlowIndexing.SlowIndexingHelpers do
   alias Pinchflat.SlowIndexing.MediaCollectionIndexingWorker
 
   alias Pinchflat.YtDlp.Media, as: YtDlpMedia
-
-  # Availability values that require membership/authentication
-  @members_availability ~w(subscriber_only premium_only needs_auth)
 
   @doc """
   Kills old indexing tasks and starts a new task to index the media collection.
@@ -114,8 +112,7 @@ defmodule Pinchflat.SlowIndexing.SlowIndexingHelpers do
         # produce consistent prevent_download / download_prevented_reason values. The source was
         # already reloaded just above (post-indexing), so we do NOT reload per item here — that
         # would fire one extra SELECT for every media item in a (potentially huge) collection.
-        {prevent, reason} = availability_policy(media_attrs.availability, source)
-        extra_attrs = %{prevent_download: prevent, download_prevented_reason: reason}
+        extra_attrs = AvailabilityPolicy.attrs(media_attrs.availability, source)
 
         case Media.create_media_item_from_backend_attrs(source, media_attrs, extra_attrs) do
           {:ok, media_item} -> media_item
@@ -235,12 +232,7 @@ defmodule Pinchflat.SlowIndexing.SlowIndexingHelpers do
     # Fold the availability policy and the prevented reason directly into the upsert attrs so
     # the insert/update is a single write rather than insert-then-update. This also halves the
     # number of FTS trigger fires during indexing (the tsvector trigger fires on every UPDATE).
-    {prevent, reason} = availability_policy(media_attrs.availability, source)
-
-    extra_attrs = %{
-      prevent_download: prevent,
-      download_prevented_reason: reason
-    }
+    extra_attrs = AvailabilityPolicy.attrs(media_attrs.availability, source)
 
     case Media.create_media_item_from_backend_attrs(source, media_attrs, extra_attrs) do
       {:ok, %MediaItem{} = media_item} ->
@@ -248,42 +240,6 @@ defmodule Pinchflat.SlowIndexing.SlowIndexingHelpers do
 
       {:error, changeset} ->
         changeset
-    end
-  end
-
-  # Translates a media item's availability value into a {prevent_download, reason} tuple
-  # based on the source's download policy. Used to fold the policy into the initial upsert
-  # (single write) rather than applying it as a separate follow-up update.
-  #
-  # Returns {false, nil} when the item should be downloaded (no prevention needed).
-  # Returns {true, reason_string} when the item should be blocked.
-  #
-  # Availability mapping:
-  #   nil                -> treated as public (non-YouTube / unknown sources)
-  #   "public"           -> covered by source.download_public_videos
-  #   subscriber_only /
-  #   premium_only /
-  #   needs_auth         -> covered by source.download_members_videos
-  #   private,
-  #   or anything else   -> always blocked
-  #   unlisted           -> treated as public (downloadable, common in archival playlists)
-  defp availability_policy(availability, %Source{} = source) do
-    case availability do
-      nil ->
-        if source.download_public_videos, do: {false, nil}, else: {true, "policy_public"}
-
-      "public" ->
-        if source.download_public_videos, do: {false, nil}, else: {true, "policy_public"}
-
-      av when av in @members_availability ->
-        if source.download_members_videos, do: {false, nil}, else: {true, "policy_members"}
-
-      "unlisted" ->
-        if source.download_public_videos, do: {false, nil}, else: {true, "policy_public"}
-
-      _other ->
-        # private or any unknown value — always skip
-        {true, "policy_other"}
     end
   end
 

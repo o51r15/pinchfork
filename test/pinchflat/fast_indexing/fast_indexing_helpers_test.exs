@@ -152,6 +152,19 @@ defmodule Pinchflat.FastIndexing.FastIndexingHelpersTest do
     end
   end
 
+  describe "index_and_kickoff_downloads/1 when testing the public and members-only switches" do
+    test "doesn't download a public video when the source leaves those out" do
+      source = source_fixture(%{download_public_videos: false, download_members_videos: true})
+      expect(HTTPClientMock, :get, fn _url -> {:ok, "<yt:videoId>test_1</yt:videoId>"} end)
+
+      assert [media_item] = FastIndexingHelpers.index_and_kickoff_downloads(source)
+
+      assert media_item.prevent_download
+      assert media_item.download_prevented_reason == "policy_public"
+      assert [] = all_enqueued(worker: MediaDownloadWorker)
+    end
+  end
+
   describe "index_and_kickoff_downloads/1 when testing cookies" do
     test "sets use_cookies if the source uses cookies" do
       expect(HTTPClientMock, :get, fn _url -> {:ok, "<yt:videoId>test_1</yt:videoId>"} end)

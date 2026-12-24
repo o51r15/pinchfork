@@ -101,7 +101,15 @@ defmodule PinchflatWeb.MediaItems.MediaItemController do
     # F5: normalize string param to boolean — query params arrive as strings, not booleans
     prevent_download = Map.get(params, "prevent_download", "") == "true"
     media_item = Media.get_media_item!(id)
-    {:ok, _} = Media.delete_media_files(media_item, %{prevent_download: prevent_download})
+
+    # The reason matters: without one, the next scan takes it for a video that was never decided
+    # on, switches it back on and downloads it again.
+    attrs =
+      if prevent_download,
+        do: %{prevent_download: true, download_prevented_reason: "manual"},
+        else: %{prevent_download: false, download_prevented_reason: nil}
+
+    {:ok, _} = Media.delete_media_files(media_item, attrs)
 
     message =
       if prevent_download,

@@ -14,6 +14,7 @@ defmodule Pinchflat.FastIndexing.FastIndexingHelpers do
   alias Pinchflat.Tasks
   alias Pinchflat.Sources
   alias Pinchflat.Sources.Source
+  alias Pinchflat.Media.AvailabilityPolicy
   alias Pinchflat.FastIndexing.YoutubeRss
   alias Pinchflat.FastIndexing.YoutubeApi
   alias Pinchflat.Downloading.DownloadingHelpers
@@ -100,7 +101,9 @@ defmodule Pinchflat.FastIndexing.FastIndexingHelpers do
 
     case YtDlpMedia.get_media_attributes(url, command_opts, use_cookies: should_use_cookies) do
       {:ok, media_attrs} ->
-        Media.create_media_item_from_backend_attrs(source, media_attrs)
+        extra_attrs = AvailabilityPolicy.attrs(media_attrs.availability, source)
+
+        Media.create_media_item_from_backend_attrs(source, media_attrs, extra_attrs)
 
       err ->
         err

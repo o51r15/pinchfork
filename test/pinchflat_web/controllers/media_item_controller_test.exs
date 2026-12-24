@@ -167,6 +167,13 @@ defmodule PinchflatWeb.MediaItemControllerTest do
       refute media_item.prevent_download
     end
 
+    test "remembers that not downloading again was a choice", %{conn: conn, media_item: media_item} do
+      delete(conn, ~p"/sources/#{media_item.source_id}/media/#{media_item.id}?prevent_download=true")
+
+      # "manual" is what stops the next scan from switching the video back on
+      assert Repo.reload(media_item).download_prevented_reason == "manual"
+    end
+
     test "can optionally prevent re-download", %{conn: conn, media_item: media_item} do
       delete(conn, ~p"/sources/#{media_item.source_id}/media/#{media_item.id}?prevent_download=true")
 

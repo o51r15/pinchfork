@@ -103,4 +103,33 @@ defmodule PinchflatWeb.Sources.YearGroupLiveTest do
       assert view |> element("#toggle-excluded") |> render_click() =~ "Skipped · Title"
     end
   end
+
+  describe "turning a year off and on" do
+    test "leaves videos alone that are blocked for another reason", %{conn: conn} do
+      source = source_fixture()
+
+      item =
+        &media_item_fixture(
+          Map.merge(%{source_id: source.id, media_filepath: nil, uploaded_at: ~U[2025-05-01 00:00:00Z]}, &1)
+        )
+
+      waiting = item.(%{})
+      removed = item.(%{prevent_download: true, download_prevented_reason: "retention"})
+      failed = item.(%{prevent_download: true, download_prevented_reason: "permanent_error", error_type: "permanent"})
+
+      {:ok, view, html} = live_isolated(conn, YearGroupLive, session: %{"source_id" => source.id})
+      assert html =~ "Downloading this year"
+
+      toggle = fn -> view |> element("[phx-click=toggle_year]") |> render_click() end
+
+      assert toggle.() =~ "Not downloading this year"
+      assert Repo.reload!(waiting).download_prevented_reason == "manual"
+
+      assert toggle.() =~ "Downloading this year"
+      refute Repo.reload!(waiting).prevent_download
+
+      assert %{prevent_download: true, download_prevented_reason: "retention"} = Repo.reload!(removed)
+      assert %{prevent_download: true, download_prevented_reason: "permanent_error"} = Repo.reload!(failed)
+    end
+  end
 end

@@ -10,6 +10,7 @@ defmodule Pinchflat.Sources do
   alias Pinchflat.Media
   alias Pinchflat.Tasks
   alias Pinchflat.Sources.Source
+  alias Pinchflat.Media.AvailabilityPolicy
   alias Pinchflat.Profiles.MediaProfile
   alias Pinchflat.YtDlp.MediaCollection
   alias Pinchflat.Metadata.SourceMetadata
@@ -356,6 +357,8 @@ defmodule Pinchflat.Sources do
 
     case Repo.insert_or_update(changeset) do
       {:ok, %Source{} = source} ->
+        maybe_reapply_availability(changeset, source)
+
         if run_post_commit_tasks do
           maybe_handle_media_tasks(changeset, source)
           maybe_run_indexing_task(changeset, source)
@@ -368,6 +371,14 @@ defmodule Pinchflat.Sources do
         err
     end
   end
+
+  # The public and members-only switches also apply to videos found before the change
+  defp maybe_reapply_availability(%{data: %{__meta__: %{state: :loaded}}, changes: changes}, source)
+       when is_map_key(changes, :download_public_videos) or is_map_key(changes, :download_members_videos) do
+    AvailabilityPolicy.reapply(source)
+  end
+
+  defp maybe_reapply_availability(_changeset, _source), do: :ok
 
   # If the source is new (ie: not persisted), do nothing
   defp maybe_handle_media_tasks(%{data: %{__meta__: %{state: state}}}, _source) when state != :loaded do
@@ -392,6 +403,12 @@ defmodule Pinchflat.Sources do
 
       {%{enabled: false}, _} ->
         DownloadingHelpers.dequeue_pending_download_tasks(source)
+
+      {changes, %{enabled: true}} when is_map_key(changes, :download_public_videos) ->
+        DownloadingHelpers.enqueue_pending_download_tasks(source)
+
+      {changes, %{enabled: true}} when is_map_key(changes, :download_members_videos) ->
+        DownloadingHelpers.enqueue_pending_download_tasks(source)
 
       _ ->
         nil

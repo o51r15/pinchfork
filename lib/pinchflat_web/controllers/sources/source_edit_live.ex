@@ -290,13 +290,17 @@ defmodule PinchflatWeb.Sources.SourceEditLive do
             </p>
             <.field_errors field={@form[:download_cutoff_date]} />
           </.settings_row>
-          <.settings_row label="Public videos" for="source_download_public_videos" help="Normal videos anyone can watch.">
+          <.settings_row
+            label="Public videos"
+            for="source_download_public_videos"
+            help="Normal videos anyone can watch. Turning this off keeps the ones you already have."
+          >
             <.switch field={@form[:download_public_videos]} />
           </.settings_row>
           <.settings_row
             label="Members-only videos"
             for="source_download_members_videos"
-            help="Needs a cookies file from an account that's a member (Settings › YouTube Access)."
+            help="Needs a cookies file from an account that's a member (Settings › YouTube Access). Turning this off keeps the ones you already have."
           >
             <.switch field={@form[:download_members_videos]} />
           </.settings_row>

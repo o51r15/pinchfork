@@ -19,7 +19,7 @@ defmodule Pinchflat.Media do
   @fields_to_drop_on_update [:playlist_index]
 
   # Prevention a re-index must not undo (see backend_upsert/1)
-  @sticky_prevention_reasons ["manual", "user_script", "permanent_error"]
+  @sticky_prevention_reasons ["manual", "user_script", "permanent_error", "retention"]
 
   @doc """
   Returns the list of media_items.
@@ -158,7 +158,7 @@ defmodule Pinchflat.Media do
 
   # Re-indexing updates an existing video with what yt-dlp says now, including the download
   # policy (prevent_download / download_prevented_reason). But a video turned off by hand or by
-  # a user script, or one that failed for good, keeps that: re-indexing used to switch these
+  # a user script, one that failed for good, or one removed because it got too old, keeps that: re-indexing used to switch these
   # back on (and download them again) whenever it re-scanned recent videos.
   defp backend_upsert(attrs) do
     sticky = @sticky_prevention_reasons

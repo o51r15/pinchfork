@@ -7,6 +7,7 @@ defmodule PinchflatWeb.Sources.YearGroupLive do
   alias Pinchflat.Sources
   alias Pinchflat.Media.MediaItem
   alias Pinchflat.Media.SkipReason
+  alias Pinchflat.Media.AvailabilityPolicy
   alias Pinchflat.Tasks.Task, as: PFTask
   alias Pinchflat.Downloading.DownloadingHelpers
 
@@ -302,7 +303,26 @@ defmodule PinchflatWeb.Sources.YearGroupLive do
             mi.error_type
           )
         ),
-      prevented: count(fragment("CASE WHEN ? = true THEN 1 END", mi.prevent_download))
+      # Videos the year's switch controls, and how many of those are off. One that's blocked for
+      # another reason (removed for age, failed for good, the source's rules) isn't its business.
+      switchable:
+        count(
+          fragment(
+            "CASE WHEN ? = false OR ? IS NULL OR ? IN ('manual', 'user_script') THEN 1 END",
+            mi.prevent_download,
+            mi.download_prevented_reason,
+            mi.download_prevented_reason
+          )
+        ),
+      prevented:
+        count(
+          fragment(
+            "CASE WHEN ? = true AND (? IS NULL OR ? IN ('manual', 'user_script')) THEN 1 END",
+            mi.prevent_download,
+            mi.download_prevented_reason,
+            mi.download_prevented_reason
+          )
+        )
     })
     |> order_by([mi], desc: fragment("EXTRACT(YEAR FROM ?)::integer", mi.uploaded_at))
     |> Repo.all()
@@ -448,7 +468,8 @@ defmodule PinchflatWeb.Sources.YearGroupLive do
   defp disable_year(source, year) do
     item_ids = year_item_ids(source, year)
 
-    from(mi in MediaItem, where: mi.id in ^item_ids)
+    # A video that's already blocked keeps its own reason
+    from(mi in MediaItem, where: mi.id in ^item_ids and mi.prevent_download == false)
     |> Repo.update_all(set: [prevent_download: true, download_prevented_reason: "manual"])
 
     job_ids =
@@ -472,9 +493,13 @@ defmodule PinchflatWeb.Sources.YearGroupLive do
   defp enable_year(source, year) do
     item_ids = year_item_ids(source, year)
 
-    from(mi in MediaItem, where: mi.id in ^item_ids)
+    from(mi in MediaItem,
+      where: mi.id in ^item_ids and mi.prevent_download == true,
+      where: is_nil(mi.download_prevented_reason) or mi.download_prevented_reason in ["manual", "user_script"]
+    )
     |> Repo.update_all(set: [prevent_download: false, download_prevented_reason: nil])
 
+    AvailabilityPolicy.reapply(source)
     DownloadingHelpers.enqueue_pending_download_tasks(source)
   end
 
@@ -609,6 +634,9 @@ defmodule PinchflatWeb.Sources.YearGroupLive do
           item.download_prevented_reason in ["manual", "user_script"] ->
         :skipped_manual
 
+      item.prevent_download && item.download_prevented_reason == "retention" ->
+        :removed
+
       item.prevent_download ->
         :prevented
 
@@ -648,6 +676,7 @@ defmodule PinchflatWeb.Sources.YearGroupLive do
   defp status_label(:retrying), do: "Retrying"
   defp status_label(:failed), do: "Failed"
   defp status_label(:prevented), do: "Turned off"
+  defp status_label(:removed), do: "Removed"
   defp status_label(:skipped_short), do: "Skipped · Short"
   defp status_label(:skipped_live), do: "Skipped · Live"
   defp status_label(:skipped_members), do: "Skipped · Members"
@@ -678,8 +707,8 @@ defmodule PinchflatWeb.Sources.YearGroupLive do
   defp year_toggle_title(:off), do: "Not downloading this year's videos. Click to start."
   defp compute_toggle_state(%{prevented: 0}), do: :on
 
-  defp compute_toggle_state(%{prevented: prevented, total: total})
-       when prevented == total,
+  defp compute_toggle_state(%{prevented: prevented, switchable: switchable})
+       when prevented == switchable,
        do: :off
 
   defp compute_toggle_state(_), do: :mixed

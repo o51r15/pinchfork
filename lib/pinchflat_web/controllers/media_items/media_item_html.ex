@@ -39,7 +39,8 @@ defmodule PinchflatWeb.MediaItems.MediaItemHTML do
     - "manual"          (UI delete-with-prevent, media_item_controller)
     - "user_script"     (pre-download script exit != 0, media_download_worker)
     - "policy_public" / "policy_members" / "policy_other"
-                        (availability policy, slow_indexing_helpers)
+                        (the source's switches, Pinchflat.Media.AvailabilityPolicy)
+    - "retention"       (reached the source's keep time, media_retention_worker)
 
   Returns a generic line for nil/unknown so the page still reads well for items prevented
   before this field existed.
@@ -50,6 +51,7 @@ defmodule PinchflatWeb.MediaItems.MediaItemHTML do
   def format_prevention_reason("policy_public"), do: "Public videos are turned off for this source"
   def format_prevention_reason("policy_members"), do: "Members-only videos are turned off for this source"
   def format_prevention_reason("policy_other"), do: "Private, unlisted, or otherwise unavailable"
+  def format_prevention_reason("retention"), do: "Removed because it reached the source's keep time"
   def format_prevention_reason(_), do: "Downloads are turned off for this video"
 
   @doc """
