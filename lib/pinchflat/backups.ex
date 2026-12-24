@@ -3,11 +3,12 @@ defmodule Pinchflat.Backups do
   Handles database backup creation, listing, and deletion.
 
   Backups are stored as gzipped pg_dump files in /backups, which is expected
-  to be a mounted host volume. Backup files are named:
-    pinchfork-backup-YYYY-MM-DDTHH-MM-SS.sql.gz
+  to be a mounted host volume. The name says how each was made:
+    pinchfork-backup-YYYY-MM-DDTHH-MM-SS.sql.gz          by hand, uploaded, or before a restore
+    pinchfork-automatic-YYYY-MM-DDTHH-MM-SS.sql.gz       every day
+    pinchfork-before-update-YYYY-MM-DDTHH-MM-SS.sql.gz   before an update changes the database
 
-  NOTE: backup creation is currently synchronous. For large databases this may
-  take 30-60+ seconds. Future: migrate to an Oban job for async execution.
+  The newest 10 of each kind are kept.
   """
 
   require Logger
@@ -15,6 +16,11 @@ defmodule Pinchflat.Backups do
   alias Pinchflat.Env
 
   @max_backups 10
+  @prefixes %{
+    manual: "pinchfork-backup-",
+    automatic: "pinchfork-automatic-",
+    before_update: "pinchfork-before-update-"
+  }
 
   # Configurable so tests can point it somewhere temporary
   def backup_dir, do: Application.get_env(:pinchflat, :backup_directory, "/backups")
@@ -55,7 +61,7 @@ defmodule Pinchflat.Backups do
 
   @doc """
   Returns a list of existing backups sorted newest first.
-  Each entry: %{filename, filepath, size_bytes, created_at}
+  Each entry: %{filename, filepath, kind, size_bytes, created_at}
   """
   def list_backups do
     case File.ls(backup_dir()) do
@@ -73,16 +79,16 @@ defmodule Pinchflat.Backups do
   end
 
   @doc """
-  Creates a new backup of the Postgres database.
+  Creates a new backup of the Postgres database. `kind` is :manual, :automatic or :before_update.
   Runs pg_dump, gzips the output.
   Enforces retention by deleting oldest backups over the limit.
 
   Returns {:ok, filename} | {:error, reason}
   """
-  def create_backup do
+  def create_backup(kind \\ :manual) do
     with {:ok, db_config} <- parse_database_url(),
-         {:ok, filename} <- run_pg_dump(db_config) do
-      enforce_retention()
+         {:ok, filename} <- run_pg_dump(db_config, kind) do
+      enforce_retention(kind)
       {:ok, filename}
     end
   end
@@ -132,11 +138,16 @@ defmodule Pinchflat.Backups do
           |> NaiveDateTime.from_erl!()
           |> DateTime.from_naive!("Etc/UTC")
 
-        %{filename: filename, filepath: filepath, size_bytes: size, created_at: created_at}
+        %{filename: filename, filepath: filepath, kind: kind_of(filename), size_bytes: size, created_at: created_at}
 
       {:error, _} ->
         nil
     end
+  end
+
+  # Anything else (an uploaded or renamed file) counts as made by hand
+  defp kind_of(filename) do
+    Enum.find_value(@prefixes, :manual, fn {kind, prefix} -> if String.starts_with?(filename, prefix), do: kind end)
   end
 
   @doc false
@@ -147,9 +158,9 @@ defmodule Pinchflat.Backups do
     error in Env.Error -> {:error, error.message}
   end
 
-  defp run_pg_dump(%{host: host, port: port, user: user, pass: pass, db: db}) do
+  defp run_pg_dump(%{host: host, port: port, user: user, pass: pass, db: db}, kind) do
     timestamp = DateTime.utc_now() |> Calendar.strftime("%Y-%m-%dT%H-%M-%S")
-    sql_filename = "pinchfork-backup-#{timestamp}.sql"
+    sql_filename = "#{@prefixes[kind]}#{timestamp}.sql"
     gz_filename = "#{sql_filename}.gz"
     sql_path = Path.join(backup_dir(), sql_filename)
     _gz_path = Path.join(backup_dir(), gz_filename)
@@ -193,16 +204,13 @@ defmodule Pinchflat.Backups do
     end
   end
 
-  defp enforce_retention do
-    backups = list_backups()
-
-    if length(backups) > @max_backups do
-      backups
-      |> Enum.drop(@max_backups)
-      |> Enum.each(fn backup ->
-        Logger.info("Retention: deleting old backup #{backup.filename}")
-        File.rm(backup.filepath)
-      end)
-    end
+  defp enforce_retention(kind) do
+    list_backups()
+    |> Enum.filter(&(&1.kind == kind))
+    |> Enum.drop(@max_backups)
+    |> Enum.each(fn backup ->
+      Logger.info("Retention: deleting old backup #{backup.filename}")
+      File.rm(backup.filepath)
+    end)
   end
 end

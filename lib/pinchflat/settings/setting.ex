@@ -32,7 +32,8 @@ defmodule Pinchflat.Settings.Setting do
     :notify_source_added,
     :notify_source_removed,
     :notify_problems,
-    :health_problems
+    :health_problems,
+    :automatic_backups
   ]
 
   @required_fields [
@@ -81,6 +82,9 @@ defmodule Pinchflat.Settings.Setting do
     field :notify_problems, :boolean, default: false
     # Problems already reported, so each is sent once (Health.CheckWorker)
     field :health_problems, {:array, :string}, default: []
+
+    # A backup every day. See Backups.AutomaticBackupWorker.
+    field :automatic_backups, :boolean, default: true
   end
 
   @doc false

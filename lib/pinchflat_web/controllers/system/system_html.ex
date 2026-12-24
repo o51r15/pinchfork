@@ -54,6 +54,10 @@ defmodule PinchflatWeb.System.SystemHTML do
   def human_bytes(bytes) when bytes >= 1_000, do: "#{Float.round(bytes / 1_000, 1)} KB"
   def human_bytes(bytes), do: "#{bytes} B"
 
+  def backup_kind(:automatic), do: " · Automatic"
+  def backup_kind(:before_update), do: " · Before an update"
+  def backup_kind(_manual), do: ""
+
   defdelegate time_ago(time), to: PinchflatWeb.Sources.SourceHTML
 
   @doc """

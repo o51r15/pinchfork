@@ -18,6 +18,7 @@
         <%!-- assigns[:flash]: error pages (e.g. an invalid CSRF token) can render this layout
              before the flash was fetched; @flash would raise KeyError and turn a 403 into a 500. --%>
         <.flash_group flash={assigns[:flash] || %{}} />
+        <.downloads_banner problem={Pinchflat.Health.Monitor.current_problem()} />
         {@inner_content}
       </div>
     </main>

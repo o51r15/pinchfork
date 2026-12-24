@@ -35,7 +35,7 @@ defmodule Pinchflat.ReleaseTest do
     end
 
     test "says when the password is wrong" do
-      assert {:stop, message} = Release.database_problem(%{database() | host: "127.0.0.1", pass: "wrong"})
+      assert {:stop, message} = Release.database_problem(%{database() | pass: "wrong"})
       assert message =~ "didn't accept the password"
     end
   end

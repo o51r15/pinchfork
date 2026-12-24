@@ -106,6 +106,19 @@ defmodule Pinchflat.Media.FileSyncing do
   end
 
   @doc """
+  For someone who emptied the downloads folder on purpose: leaves a small file in it, so it no
+  longer looks like a drive that isn't there.
+
+  Returns :ok | {:error, atom()}
+  """
+  def confirm_media_folder do
+    :pinchflat
+    |> Application.get_env(:media_directory)
+    |> Path.join(".pinchfork")
+    |> File.write("Pinchfork downloads videos to this folder.\n")
+  end
+
+  @doc """
   Makes the database match the files on disk for a list of media items:
 
     - files that are gone are cleared, but where they were is remembered

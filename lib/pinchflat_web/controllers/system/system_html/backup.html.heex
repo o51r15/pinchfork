@@ -78,17 +78,39 @@
     </div>
   </div>
 
+  <section class="pf-card mb-6 flex flex-wrap items-center justify-between gap-4 px-5 py-4" id="automatic-backups">
+    <div class="max-w-xl">
+      <h2 class="text-sm font-semibold text-fg">
+        {if @automatic, do: "Automatic backups are on", else: "Automatic backups are off"}
+      </h2>
+      <p class="mt-0.5 text-[13px] leading-5 text-muted">
+        <%= if @automatic do %>
+          Pinchfork makes a backup every day, and before every update that changes the database.
+        <% else %>
+          Pinchfork still makes a backup before every update that changes the database.
+        <% end %>
+      </p>
+    </div>
+    <.link
+      href={~p"/system/backup/automatic?on=#{!@automatic}"}
+      method="post"
+      class="inline-flex h-9 items-center rounded-lg border border-line px-3.5 text-sm font-semibold text-fg hover:bg-surface-2"
+    >
+      {if @automatic, do: "Turn off", else: "Turn on"}
+    </.link>
+  </section>
+
   <%!-- Summary --%>
   <div :if={@backups != []} class="mb-6 grid grid-cols-1 gap-3 sm:grid-cols-3" id="backup-summary">
     <.stat label="Last backup" value={time_ago(hd(@backups).created_at)} />
-    <.stat label="Kept" value={"#{length(@backups)} of #{@max_backups}"} />
+    <.stat label="Kept" value={"#{length(@backups)}"} />
     <.stat label="Space used" value={total_size(@backups)} />
   </div>
 
   <%!-- The backups --%>
   <.card
     title="Backups"
-    description={"The newest #{@max_backups} are kept; older ones are deleted when a new backup is made."}
+    description={"The newest #{@max_backups} of each kind are kept. Older ones are deleted when a new one is made."}
     id="backup-list"
   >
     <div :if={@backups == []} class="border-t border-line">
@@ -104,7 +126,7 @@
         <div class="min-w-0 flex-1">
           <p class="text-sm font-medium text-fg">
             {Calendar.strftime(backup.created_at, "%b %-d, %Y at %H:%M")} UTC
-            <span class="font-normal text-muted">· {time_ago(backup.created_at)}</span>
+            <span class="font-normal text-muted">· {time_ago(backup.created_at)}{backup_kind(backup.kind)}</span>
           </p>
           <p class="truncate font-mono text-xs text-muted">{backup.filename} · {human_bytes(backup.size_bytes)}</p>
         </div>

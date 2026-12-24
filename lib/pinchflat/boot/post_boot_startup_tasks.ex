@@ -7,6 +7,7 @@ defmodule Pinchflat.Boot.PostBootStartupTasks do
   Phoenix supervision tree.
   """
 
+  alias Pinchflat.HousekeepingWorker
   alias Pinchflat.YtDlp.UpdateWorker, as: YtDlpUpdateWorker
 
   # restart: :temporary means that this process will never be restarted (ie: will run once and then die)
@@ -36,8 +37,13 @@ defmodule Pinchflat.Boot.PostBootStartupTasks do
 
   def init(state) do
     update_yt_dlp()
+    tidy_up()
 
     {:ok, state}
+  end
+
+  defp tidy_up do
+    Oban.insert(HousekeepingWorker.new(%{}))
   end
 
   defp update_yt_dlp do

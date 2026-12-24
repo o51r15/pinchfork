@@ -8,12 +8,14 @@ defmodule Pinchflat.Release do
   require Logger
 
   alias Pinchflat.Env
+  alias Pinchflat.Backups
   alias Pinchflat.Utils.FilesystemUtils
 
   def migrate do
     load_app()
     hide_old_addresses_in_logs()
     wait_for_database()
+    back_up_before_update()
 
     for repo <- repos() do
       {:ok, _, _} = Ecto.Migrator.with_repo(repo, &Ecto.Migrator.run(&1, :up, all: true))
@@ -151,6 +153,31 @@ defmodule Pinchflat.Release do
                "It said: #{String.trim(output)}"}
         end
     end
+  end
+
+  # An update that changes the database can't be undone by going back to the old version, so keep
+  # a copy from before. Not being able to make one isn't a reason to refuse to start.
+  defp back_up_before_update do
+    if update_pending?() do
+      with :ok <- Backups.directory_status(),
+           {:ok, filename} <- Backups.create_backup(:before_update) do
+        IO.puts("Backed up the database before updating it: #{filename}")
+      else
+        problem -> IO.puts("Couldn't back up the database before updating it: #{inspect(problem)}")
+      end
+    end
+  end
+
+  # Whether an existing database (not a new, empty one) is about to change
+  defp update_pending? do
+    {:ok, pending?, _} =
+      Ecto.Migrator.with_repo(Pinchflat.Repo, fn repo ->
+        statuses = repo |> Ecto.Migrator.migrations() |> Enum.map(&elem(&1, 0))
+
+        :up in statuses and :down in statuses
+      end)
+
+    pending?
   end
 
   # Notification addresses used to be written to the log, passwords and tokens included

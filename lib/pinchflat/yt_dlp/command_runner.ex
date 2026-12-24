@@ -57,7 +57,17 @@ defmodule Pinchflat.YtDlp.CommandRunner do
     # week). Whoever asked knows which, and logs it accordingly.
     log_opts = if action_name == :get_media_attributes, do: [failure_log_level: :debug], else: []
 
-    case CliUtils.wrap_cmd(backend_executable(), formatted_command_opts, [stderr_to_stdout: true], log_opts) do
+    result = CliUtils.wrap_cmd(backend_executable(), formatted_command_opts, [stderr_to_stdout: true], log_opts)
+    parsed_result = parse_result(result, output_filepath, addl_opts)
+
+    # A caller that passed its own file may still need it
+    if !Keyword.has_key?(addl_opts, :output_filepath), do: File.rm(output_filepath)
+
+    parsed_result
+  end
+
+  defp parse_result(result, output_filepath, addl_opts) do
+    case result do
       # yt-dlp exit codes:
       #   0 = Everything is successful
       #   100 = yt-dlp must restart for update to complete

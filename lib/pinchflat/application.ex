@@ -29,6 +29,7 @@ defmodule Pinchflat.Application do
       # Short-lived cache for values shown on every page (e.g. the header's running count)
       Pinchflat.Utils.TtlCache,
       Pinchflat.Accounts.LoginThrottle,
+      Pinchflat.Health.Monitor,
       # Start a worker by calling: Pinchflat.Worker.start_link(arg)
       # {Pinchflat.Worker, arg},
       # Start to serve requests, typically the last entry (except for the post-boot tasks)

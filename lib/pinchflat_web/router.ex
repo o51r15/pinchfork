@@ -90,7 +90,9 @@ defmodule PinchflatWeb.Router do
     get "/system/logs", Settings.SettingController, :download_logs
     get "/system/backup", System.SystemController, :backup
     get "/system/restarting", System.SystemController, :restarting
+    post "/system/downloads_folder_is_fine", System.SystemController, :confirm_downloads_folder
     post "/system/backup", System.SystemController, :create_backup
+    post "/system/backup/automatic", System.SystemController, :set_automatic_backups
     get "/system/backup/:filename/download", System.SystemController, :download_backup
     delete "/system/backup/:filename", System.SystemController, :delete_backup
     get "/system/updates", System.SystemController, :updates

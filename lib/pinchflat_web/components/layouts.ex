@@ -52,6 +52,57 @@ defmodule PinchflatWeb.Layouts do
   end
 
   @doc """
+  Says so on every page when downloads can't go ahead, or soon won't.
+  """
+  attr :problem, :any, required: true
+
+  def downloads_banner(assigns) do
+    ~H"""
+    <div
+      :if={@problem}
+      id="downloads-banner"
+      role="alert"
+      class={[
+        "mb-5 flex gap-3 rounded-xl border px-5 py-4 text-sm leading-6 text-fg",
+        if(match?({:disk_low, _}, @problem), do: "border-warn/40 bg-warn/10", else: "border-bad/40 bg-bad/10")
+      ]}
+    >
+      <.icon name="hero-exclamation-triangle" class="mt-0.5 h-5 w-5 shrink-0" />
+      <div>
+        <%= case @problem do %>
+          <% :folder_unavailable -> %>
+            <p class="font-semibold">Your downloads folder can't be reached</p>
+            <p>
+              It looks empty or disconnected, so downloads are paused. If it's on another drive or a NAS,
+              check that it's connected, then restart Pinchfork.
+            </p>
+            <.link
+              href={~p"/system/downloads_folder_is_fine"}
+              method="post"
+              data-confirm="Only do this if you emptied the folder yourself. Is it connected and working?"
+              class="mt-2 inline-flex h-9 items-center rounded-lg border border-line bg-surface px-3.5 text-sm font-semibold text-fg hover:bg-surface-2"
+            >
+              The folder is fine, I emptied it myself
+            </.link>
+          <% {:disk_full, free} -> %>
+            <p class="font-semibold">The disk is full</p>
+            <p>
+              Only {PinchflatWeb.System.SystemHTML.human_bytes(free)} left, so downloads are paused. They carry on
+              by themselves once there's room.
+            </p>
+          <% {:disk_low, free} -> %>
+            <p class="font-semibold">The disk is almost full</p>
+            <p>
+              {PinchflatWeb.System.SystemHTML.human_bytes(free)} left. Downloads pause when it gets below 5 GB.
+              To save space, a source can delete old videos by itself: Edit › Show advanced › Keep downloads for.
+            </p>
+        <% end %>
+      </div>
+    </div>
+    """
+  end
+
+  @doc """
   Renders a top-level sidebar link. `match` is the path prefix that marks it as active.
   """
   attr :icon, :string, required: true

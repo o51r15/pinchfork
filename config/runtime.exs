@@ -68,6 +68,8 @@ config :pinchflat, Oban,
        {"0 1 * * *", Pinchflat.Downloading.MediaRetentionWorker},
        {"0 2 * * *", Pinchflat.Downloading.MediaQualityUpgradeWorker},
        {"0 3 * * *", Pinchflat.Discovery.ScanWorker},
+       {"30 3 * * *", Pinchflat.Backups.AutomaticBackupWorker},
+       {"0 4 * * *", Pinchflat.HousekeepingWorker},
        # Problems notification (disk space, token server); only sends when something changes
        {"*/30 * * * *", Pinchflat.Health.CheckWorker}
      ]}

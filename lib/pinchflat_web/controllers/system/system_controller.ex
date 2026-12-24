@@ -6,6 +6,8 @@ defmodule PinchflatWeb.System.SystemController do
   alias Pinchflat.Repo
   alias Pinchflat.Backups
   alias Pinchflat.Settings
+  alias Pinchflat.Health.Monitor
+  alias Pinchflat.Media.FileSyncing
   alias Pinchflat.YtDlp.PoTokenServer
 
   def status(conn, _params) do
@@ -105,6 +107,7 @@ defmodule PinchflatWeb.System.SystemController do
       max_backups: Backups.max_backups(),
       dir_status: Backups.directory_status(),
       mounted: Backups.mounted?(),
+      automatic: Settings.get!(:automatic_backups),
       page_title: "Backup"
     )
   end
@@ -148,6 +151,29 @@ defmodule PinchflatWeb.System.SystemController do
         |> put_flash(:error, "Pinchfork can't write to #{Backups.backup_dir()}. See the note on this page.")
         |> redirect(to: ~p"/system/backup")
     end
+  end
+
+  def confirm_downloads_folder(conn, _params) do
+    {type, message} =
+      case FileSyncing.confirm_media_folder() do
+        :ok ->
+          Monitor.remember(Monitor.check())
+          {:info, "Downloads carry on now."}
+
+        {:error, _reason} ->
+          {:error, "Pinchfork can't write to the downloads folder. Check that it's connected."}
+      end
+
+    conn |> put_flash(type, message) |> redirect(to: ~p"/sources")
+  end
+
+  def set_automatic_backups(conn, params) do
+    on? = params["on"] == "true"
+    Settings.set(automatic_backups: on?)
+
+    conn
+    |> put_flash(:info, if(on?, do: "Pinchfork backs up every day now.", else: "Automatic backups are off."))
+    |> redirect(to: ~p"/system/backup")
   end
 
   def download_backup(conn, %{"filename" => filename}) do

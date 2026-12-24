@@ -14,6 +14,7 @@ defmodule Pinchflat.Boot.PreJobStartupTasks do
 
   alias Pinchflat.Repo
   alias Pinchflat.Settings
+  alias Pinchflat.Utils.TempFiles
   alias Pinchflat.Utils.FilesystemUtils
 
   alias Pinchflat.Lifecycle.UserScripts.CommandRunner, as: UserScriptRunner
@@ -40,6 +41,7 @@ defmodule Pinchflat.Boot.PreJobStartupTasks do
   end
 
   def init(state) do
+    TempFiles.delete_all()
     ensure_tmpfile_directory()
     reset_executing_jobs()
     create_blank_yt_dlp_files()

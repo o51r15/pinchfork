@@ -31,7 +31,7 @@ defmodule PinchflatWeb.SystemBackupUpdatesTest do
       html = conn |> get(~p"/system/backup") |> html_response(200)
 
       assert html =~ ~s(id="backup-summary")
-      assert html =~ "1 of 10"
+      assert html =~ "The newest 10 of each kind are kept"
       assert html =~ ~s(href="/system/backup/pinchfork-backup-2026-11-25T10-00-00.sql.gz/download")
       # The restore steps use the newest backup's real name
       assert html =~ "gunzip -c pinchfork-backup-2026-11-25T10-00-00.sql.gz"
