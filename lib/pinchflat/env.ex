@@ -9,7 +9,7 @@ defmodule Pinchflat.Env do
   """
 
   @off ~w(false 0 no off)
-  @log_levels ~w(debug info notice warning error)
+  @log_levels Enum.map(~w(debug info notice warning error)a, &to_string/1)
 
   @db_defaults %{"DB_HOST" => "pinchfork-db", "DB_PORT" => "5432", "DB_USER" => "pinchflat", "DB_NAME" => "pinchflat"}
 
@@ -63,7 +63,7 @@ defmodule Pinchflat.Env do
     value = String.downcase(get("LOG_LEVEL", "info"))
 
     if value in @log_levels do
-      String.to_atom(value)
+      String.to_existing_atom(value)
     else
       raise Error,
             ~s(LOG_LEVEL is set to "#{value}", but it has to be info or debug. Change it, or leave it empty to use info.)

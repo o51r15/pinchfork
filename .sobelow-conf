@@ -11,6 +11,12 @@
   # There is an expectation that the user won't intentionally run a FS Traversal on themselves
   ignore:
     [
+      # Any address has to work here (an IP, a name, a reverse proxy), so the socket can't check
+      # it. A foreign page still can't use it: LiveView asks for the CSRF token, and the session
+      # cookie is SameSite=Lax.
+      "Config.CSWH",
+      # Only used for images and feeds built here, from escaped text
+      "XSS.SendResp",
       "CI.System",
       "Traversal.FileModule",
       "Config.HTTPS",
