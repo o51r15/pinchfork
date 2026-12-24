@@ -43,5 +43,19 @@ echo "ok: the sample compose file works unedited"
 docker compose exec -T -u 1000 pinchfork sh -c 'touch /downloads/a /config/a /backups/a'
 echo "ok: the folders belong to the first user, not to root"
 
+# An install that ran as root before: the folder belongs to the user, what's in it doesn't
+docker compose exec -T -u 0 pinchfork sh -c \
+  'mkdir -p /config/metadata/sources /tmp/pinchflat/data /tmp/_MEIold && chown -R 0:0 /config/* /tmp/pinchflat && chmod 755 /tmp/pinchflat /tmp/pinchflat/data'
+docker compose restart pinchfork >/dev/null 2>&1
+for _ in $(seq 1 60); do
+  if curl -fsS -o /dev/null "http://localhost:$PORT/healthcheck" 2>/dev/null; then break; fi
+  sleep 2
+done
+curl -fsS -o /dev/null "http://localhost:$PORT/healthcheck"
+docker compose exec -T -u 1000 pinchfork sh -c \
+  'touch /config/metadata/sources/a /config/extras/a /tmp/pinchflat/data/a && [ ! -e /tmp/_MEIold ]'
+[ -z "$(docker compose exec -T -u 0 pinchfork find /config ! -user 1000)" ]
+echo "ok: files from a version that ran as root are handed over"
+
 docker compose exec -T pinchfork curl -fsS -o /dev/null http://bgutil-provider:4416/ping
 echo "ok: the token server answers"

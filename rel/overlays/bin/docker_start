@@ -17,14 +17,22 @@ if [ "$(id -u)" = "0" ] && [ -n "${PUID}${PGID}" ]; then
   esac
 
   if [ "$uid" != "0" ]; then
-    # Only when the owner changes: going through a big library takes a while.
-    if [ "$(stat -c %u:%g /config)" != "$uid:$gid" ]; then
-      echo "Giving Pinchfork's folders to user $uid, group $gid. This happens once."
+    # Only when something isn't theirs yet: going through a big library takes a while. The folder
+    # itself often is already, when it was made by hand, while a version that ran as root filled it.
+    not_theirs() { find "$@" ! -user "$uid" -print -quit 2>/dev/null; }
+
+    if [ "$(stat -c %u:%g /config)" != "$uid:$gid" ] || [ -n "$(not_theirs /config /tmp/pinchflat)" ] ||
+      { [ -d /downloads-staging ] && [ -n "$(not_theirs /downloads-staging)" ]; }; then
+      echo "Giving Pinchfork's folders to user $uid, group $gid. This can take a minute."
       chown -R "$uid:$gid" /config /backups 2>/dev/null
       # New videos have to fit into the existing folders. The videos themselves keep their owner.
-      find /downloads -type d -exec chown "$uid:$gid" {} + 2>/dev/null
+      find /downloads -type d ! -user "$uid" -exec chown "$uid:$gid" {} + 2>/dev/null
       [ -d /downloads-staging ] && chown -R "$uid:$gid" /downloads-staging 2>/dev/null
+      [ -d /tmp/pinchflat ] && chown -R "$uid:$gid" /tmp/pinchflat 2>/dev/null
     fi
+
+    # What interrupted yt-dlp runs left behind when they ran as root. Nothing uses it at this point.
+    find /tmp -maxdepth 1 -name '_MEI*' ! -user "$uid" -exec rm -rf {} + 2>/dev/null
 
     HOME=/tmp exec setpriv --reuid "$uid" --regid "$gid" --clear-groups "$0" "$@"
   fi
