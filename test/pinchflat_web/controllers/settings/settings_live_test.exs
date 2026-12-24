@@ -113,7 +113,8 @@ defmodule PinchflatWeb.Settings.SettingsLiveTest do
       view |> form("#settings-form", setting: %{youtube_api_key: "typed-key, second"}) |> render_change()
       view |> element("button", "Test key") |> render_click()
 
-      assert render_async(view) =~ "Key works"
+      # Also waits for the page's token server check, which is slow on Windows without one
+      assert render_async(view, 10_000) =~ "Key works"
     end
 
     test "counts the sources that use Fast Indexing", %{conn: conn} do

@@ -35,6 +35,8 @@ jobs:
           otp-version: '27.2.4'
           elixir-version: '1.18.4'
           version-type: strict
+          # They would fill the run's page with the known failures
+          disable_problem_matchers: true
 
       - name: Set up Node
         uses: actions/setup-node@v5
