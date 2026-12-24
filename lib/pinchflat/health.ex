@@ -128,7 +128,7 @@ defmodule Pinchflat.Health do
 
   @doc """
   The problems right now, as %{key => message}. Options replace the checks (for tests):
-  `:po_status` (fn returning :up | :down) and `:disk` (fn returning a disk_usage/1 map or nil).
+  `:po_status` (fn returning :up | :down | :not_set_up) and `:disk` (fn returning a disk_usage/1 map or nil).
   """
   def problems(opts \\ []) do
     po_status = Keyword.get(opts, :po_status, &PoTokenServer.status/0)

@@ -142,7 +142,7 @@ defmodule PinchflatWeb.Sources.SourceEditLiveTest do
       {:ok, view, _html} = live(conn, ~p"/sources/#{source}/edit")
 
       html = view |> form("#source-form", source: %{fast_index: "true"}) |> render_change()
-      assert html =~ "Monthly while Fast Indexing is on"
+      assert html =~ "once a month is enough"
 
       view |> form("#source-form", source: %{fast_index: "true"}) |> render_submit()
       assert Repo.reload!(source).index_frequency_minutes == 60 * 24 * 30

@@ -176,7 +176,7 @@ defmodule PinchflatWeb.Settings.SettingsLiveTest do
       {:ok, view, _html} = live(conn, ~p"/settings/youtube")
 
       # There is no bgutil-provider in the test environment
-      assert render_async(view, 10_000) =~ "Not reachable"
+      assert render_async(view, 10_000) =~ "Not set up"
     end
   end
 

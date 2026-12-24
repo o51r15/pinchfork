@@ -7,6 +7,7 @@ defmodule Pinchflat.Downloading.DownloadOptionBuilder do
   alias Pinchflat.Sources.Source
   alias Pinchflat.Media.MediaItem
   alias Pinchflat.Downloading.OutputPathBuilder
+  alias Pinchflat.YtDlp.PoTokenServer
   alias Pinchflat.Downloading.QualityOptionBuilder
   alias Pinchflat.Downloading.StagingPaths
 
@@ -277,9 +278,8 @@ defmodule Pinchflat.Downloading.DownloadOptionBuilder do
   # the player_client arg (youtube:) — these MUST remain separate extractor_args entries;
   # do NOT merge them into a single string. yt-dlp accumulates repeated --extractor-args
   # flags, and the CommandRunner serializer emits each keyword-list entry as its own flag.
-  # The sidecar container is reachable at bgutil-provider:4416 on the Docker internal network.
   defp pot_provider_options do
-    [{:extractor_args, "youtubepot-bgutilhttp:base_url=http://bgutil-provider:4416"}]
+    [{:extractor_args, "youtubepot-bgutilhttp:base_url=#{PoTokenServer.url()}"}]
   end
 
   # Hardens downloads against fragment truncation — the root cause of intermittent

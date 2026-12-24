@@ -162,7 +162,7 @@ defmodule PinchflatWeb.Sources.SourceIndexLive do
       <.empty_state
         icon="hero-tv"
         title="No sources yet"
-        description="Add a YouTube channel or playlist and Pinchfork will index it and start downloading."
+        description="Add a YouTube channel or playlist, and Pinchfork finds its videos and downloads them."
       >
         <:actions>
           <.link

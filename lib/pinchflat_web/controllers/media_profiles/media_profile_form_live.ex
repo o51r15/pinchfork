@@ -435,7 +435,7 @@ defmodule PinchflatWeb.MediaProfiles.MediaProfileFormLive do
           <.settings_row
             label="Shorts"
             for="media_profile_shorts_behaviour"
-            help="Leaving them out skips a channel's Shorts tab, so indexing is faster."
+            help="Leaving them out skips a channel's Shorts tab, so checking for videos is faster."
           >
             <.select_control field={@form[:shorts_behaviour]} options={include_options("shorts")} />
           </.settings_row>

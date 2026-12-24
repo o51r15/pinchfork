@@ -20,7 +20,7 @@ defmodule PinchflatWeb.SystemControllerTest do
       end
 
       # No bgutil-provider in tests
-      assert html =~ "Not reachable"
+      assert html =~ "Not set up (optional)"
     end
 
     test "shows free space where downloads go", %{conn: conn} do

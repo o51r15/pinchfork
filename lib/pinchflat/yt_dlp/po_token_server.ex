@@ -1,21 +1,37 @@
 defmodule Pinchflat.YtDlp.PoTokenServer do
   @moduledoc """
-  Talks to the bgutil PO token provider sidecar (`bgutil-provider:4416` on the Docker network).
+  Talks to the bgutil PO token provider, which is optional. It's looked for at POT_PROVIDER_URL,
+  or as the container `bgutil-provider` from the example compose file.
 
   Uses curl rather than :httpc because Erlang's DNS resolver doesn't pick up Docker's embedded
   DNS, while system processes (including curl) do.
   """
 
-  @base_url "http://bgutil-provider:4416"
+  alias Pinchflat.Env
+
+  @default_url "http://bgutil-provider:4416"
+  @curl_unknown_host 6
 
   @doc """
-  Whether the sidecar answers at all.
+  The server's address, without a slash at the end.
+  """
+  def url do
+    url = Env.get("POT_PROVIDER_URL", @default_url)
+    url = if url =~ ~r{^https?://}, do: url, else: "http://" <> url
 
-  Returns :up | :down
+    String.trim_trailing(url, "/")
+  end
+
+  @doc """
+  Whether the server answers. Without a POT_PROVIDER_URL and with no container by the usual
+  name, there simply isn't one.
+
+  Returns :up | :down | :not_set_up
   """
   def status do
-    case run_curl(["-s", "-o", "/dev/null", "-w", "%{http_code}", "--max-time", "3", @base_url]) do
+    case run_curl(["-s", "-o", "/dev/null", "-w", "%{http_code}", "--max-time", "3", url()]) do
       {code, 0} when code != "" -> :up
+      {_, @curl_unknown_host} -> if Env.get("POT_PROVIDER_URL"), do: :down, else: :not_set_up
       _ -> :down
     end
   end
@@ -29,7 +45,7 @@ defmodule Pinchflat.YtDlp.PoTokenServer do
   def fetch_token do
     args = ["-s", "-X", "POST", "-H", "Content-Type: application/json", "-d", "{}", "--max-time", "30"]
 
-    case run_curl(args ++ ["#{@base_url}/get_pot"]) do
+    case run_curl(args ++ ["#{url()}/get_pot"]) do
       {output, 0} ->
         case Jason.decode(output) do
           {:ok, %{"poToken" => token}} when is_binary(token) and byte_size(token) > 0 ->
@@ -41,6 +57,9 @@ defmodule Pinchflat.YtDlp.PoTokenServer do
           {:error, _} ->
             {:error, "Server responded but output was not valid JSON: #{String.slice(output, 0, 200)}"}
         end
+
+      {_, @curl_unknown_host} ->
+        {:error, "There's no token server at #{url()}."}
 
       {output, exit_code} ->
         {:error, "Couldn't reach the token server (curl exit #{exit_code}). #{String.slice(output, 0, 200)}"}

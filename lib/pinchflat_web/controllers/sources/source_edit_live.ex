@@ -12,6 +12,7 @@ defmodule PinchflatWeb.Sources.SourceEditLive do
 
   alias Pinchflat.Repo
   alias Pinchflat.Sources
+  alias Pinchflat.Sources.SourceLink
   alias Pinchflat.Profiles
   alias Pinchflat.Settings
   alias Pinchflat.Sources.Source
@@ -96,6 +97,7 @@ defmodule PinchflatWeb.Sources.SourceEditLive do
   def handle_event("save", %{"source" => incoming}, socket) do
     params = Map.merge(socket.assigns.params, incoming)
     {attrs, duration_errors} = to_attrs(params)
+    attrs = tidy_link(attrs, socket.assigns.source)
 
     if duration_errors != %{} do
       {:noreply, apply_params(socket, params)}
@@ -132,6 +134,16 @@ defmodule PinchflatWeb.Sources.SourceEditLive do
     |> assign_changeset(changeset)
     |> count_regex_matches(if(changeset.errors[:title_filter_regex], do: nil, else: attrs["title_filter_regex"]))
   end
+
+  # A new link can be written in all the ways the Add source page takes
+  defp tidy_link(%{"original_url" => link} = attrs, %{original_url: current}) when link != current do
+    case SourceLink.parse(link) do
+      {:ok, url} -> Map.put(attrs, "original_url", url)
+      _ -> attrs
+    end
+  end
+
+  defp tidy_link(attrs, _source), do: attrs
 
   # Form params -> source attrs. Durations are typed as m:ss and stored as seconds.
   defp to_attrs(params) do
@@ -192,7 +204,7 @@ defmodule PinchflatWeb.Sources.SourceEditLive do
       </.link>
       <.page_header
         title="Edit source"
-        description="Changes to what's downloaded apply to new downloads and the next index."
+        description="Changes to what's downloaded apply to new downloads, and from the next check for new videos."
       >
         <:actions>
           <button type="button" phx-click="toggle_advanced" class={small_button()} id="toggle-advanced">
@@ -224,7 +236,7 @@ defmodule PinchflatWeb.Sources.SourceEditLive do
             help={"#{type_label(@source.collection_type)}. Changing the link looks it up again when you save."}
           >
             <input
-              type="url"
+              type="text"
               id="source_original_url"
               name={@form[:original_url].name}
               value={@form[:original_url].value}
@@ -240,17 +252,14 @@ defmodule PinchflatWeb.Sources.SourceEditLive do
           <.settings_row
             label="Monitored"
             for="source_download_media"
-            help="When off, Pinchfork keeps indexing but downloads nothing new."
+            help="When off, Pinchfork still lists new videos but downloads nothing new."
           >
             <.switch field={@form[:download_media]} />
           </.settings_row>
         </.card>
 
         <.card title="What to download">
-          <.settings_row
-            label="Videos from"
-            help="On a channel, indexing stops at this date. A playlist is still read in full; older videos aren't downloaded."
-          >
+          <.settings_row label="Videos from" help="Older videos aren't downloaded. Ones you already have are kept.">
             <div class="flex flex-wrap gap-2" role="radiogroup">
               <label
                 :for={{value, label} <- [{"all", "Any date"}, {"date", "On or after a date"}]}
@@ -285,7 +294,7 @@ defmodule PinchflatWeb.Sources.SourceEditLive do
             >
               <.icon name="hero-exclamation-triangle-mini" class="mt-0.5 h-4 w-4 shrink-0 text-warn" />
               <span>
-                Any date means a full scan reads every video on the channel; for a big channel that can take hours or days.
+                With any date, Pinchfork goes through every video on the channel, which can take hours or days for a big one.
               </span>
             </p>
             <.field_errors field={@form[:download_cutoff_date]} />
@@ -311,12 +320,12 @@ defmodule PinchflatWeb.Sources.SourceEditLive do
             <.switch field={@form[:fast_index]} />
           </.settings_row>
           <.settings_row
-            label="Full scan"
+            label="Check for new videos"
             for="source_index_frequency_minutes"
             help={
               if fast_index_on?(@form),
-                do: "Monthly while Fast Indexing is on: Fast Indexing finds new uploads in between.",
-                else: "How often Pinchfork reads the whole channel or playlist. Default: daily."
+                do: "Fast Indexing finds new videos in between, so going through the whole list once a month is enough.",
+                else: "How often Pinchfork looks. Default: daily."
             }
           >
             <.select_control
@@ -600,7 +609,7 @@ defmodule PinchflatWeb.Sources.SourceEditLive do
     [
       {"Never", :disabled},
       {"Only when a video needs them", :when_needed},
-      {"For everything, including indexing", :all_operations}
+      {"For everything, including checking for videos", :all_operations}
     ]
   end
 

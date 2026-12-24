@@ -34,11 +34,11 @@
     <.health_row
       icon="hero-key"
       name="PO token server"
-      state={if @po_token_status == :up, do: :ok, else: :bad}
-      status={if @po_token_status == :up, do: "Reachable", else: "Not reachable"}
+      state={if @po_token_status == :down, do: :bad, else: :ok}
+      status={%{up: "Reachable", down: "Not reachable", not_set_up: "Not set up (optional)"}[@po_token_status]}
     >
-      bgutil-provider:4416 · needed by some download clients
-      <:action>
+      Gets the tokens YouTube sometimes asks for. Most downloads work without it.
+      <:action :if={@po_token_status != :not_set_up}>
         <.link
           href={~p"/system/test_po_token"}
           method="post"

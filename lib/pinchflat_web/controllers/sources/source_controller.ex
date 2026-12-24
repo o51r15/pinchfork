@@ -134,7 +134,7 @@ defmodule PinchflatWeb.Sources.SourceController do
     wrap_forced_action(
       conn,
       id,
-      "Forcing download of pending media items.",
+      "The waiting videos are queued and download one after another.",
       &DownloadingHelpers.enqueue_pending_download_tasks/1
     )
   end
@@ -143,7 +143,7 @@ defmodule PinchflatWeb.Sources.SourceController do
     wrap_forced_action(
       conn,
       id,
-      "Forcing re-download of downloaded media items.",
+      "Every video is queued to be downloaded again.",
       &DownloadingHelpers.kickoff_redownload_for_existing_media/1
     )
   end
@@ -152,7 +152,7 @@ defmodule PinchflatWeb.Sources.SourceController do
     wrap_forced_action(
       conn,
       id,
-      "Index enqueued.",
+      "Looking for new videos now. They show up here as they're found.",
       &SlowIndexingHelpers.kickoff_indexing_task(&1, %{force: true})
     )
   end
@@ -161,7 +161,7 @@ defmodule PinchflatWeb.Sources.SourceController do
     wrap_forced_action(
       conn,
       id,
-      "Metadata refresh enqueued.",
+      "Getting the artwork and description from YouTube. That can take a few minutes.",
       &SourceMetadataStorageWorker.kickoff_with_task/1
     )
   end
@@ -187,7 +187,7 @@ defmodule PinchflatWeb.Sources.SourceController do
         FileSyncingWorker.kickoff_with_task(source, %{confirmed: confirmed})
 
         conn
-        |> put_flash(:info, "Checking this source's files. Reload the page in a moment to see the result.")
+        |> put_flash(:info, "Checking this source's files. The counts update by themselves.")
         |> redirect(to: ~p"/sources/#{source}")
     end
   end

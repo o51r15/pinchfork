@@ -466,7 +466,7 @@ defmodule PinchflatWeb.Settings.SettingsLive do
         <.settings_row
           label="Pause between requests"
           for="setting_extractor_sleep_interval_seconds"
-          help="Seconds to wait between requests to YouTube, for indexing and downloads. Recommended: 60. Raise it if you see rate-limit or bot errors."
+          help="Seconds to wait between requests to YouTube, for checks and downloads. Recommended: 60. Raise it if you see rate-limit or bot errors."
         >
           <div class="flex items-center gap-2">
             <input
@@ -488,7 +488,7 @@ defmodule PinchflatWeb.Settings.SettingsLive do
           >
             <.icon name="hero-exclamation-triangle-mini" class="mt-0.5 h-4 w-4 shrink-0 text-warn" />
             <span>
-              Shorter than the recommended 60 seconds. Indexing big channels gets much faster, but YouTube is more
+              Shorter than the recommended 60 seconds. Checking big channels gets much faster, but YouTube is more
               likely to rate-limit or block this server for a while. Your call.
             </span>
           </p>
@@ -591,7 +591,7 @@ defmodule PinchflatWeb.Settings.SettingsLive do
     <.form for={@form} id="settings-form" phx-change="validate" phx-submit="save">
       <.card
         title="YouTube Data API"
-        description="Optional. Lets Fast Indexing check for new uploads every few minutes instead of waiting for the next full index."
+        description="Optional. Fast Indexing finds new videos within minutes and works without a key, but with one it is more reliable."
       >
         <:actions>
           <.docs_link href="https://github.com/o51r15/pinchfork/wiki/Generating-a-YouTube-API-key" />
@@ -722,25 +722,30 @@ defmodule PinchflatWeb.Settings.SettingsLive do
 
     <.card
       title="PO token server"
-      description="A helper container that hands yt-dlp the proof-of-origin tokens some YouTube download clients need."
+      description="Optional. A small helper that gets the tokens YouTube sometimes asks for. Most downloads work without it."
       class="mt-6"
       id="po-token-card"
     >
       <.settings_row
-        label="bgutil-provider"
-        help="Runs as its own container next to Pinchfork. Pinchfork reaches it at bgutil-provider:4416 on the Docker network."
+        label="Connection"
+        help="The bgutil-provider container in the example compose file. If yours runs somewhere else, set POT_PROVIDER_URL."
       >
         <div class="flex flex-wrap items-center gap-2">
           <.status_chip :if={@po_status == :checking}>Checking…</.status_chip>
           <.status_chip :if={@po_status == :up} kind={:ok}>Reachable</.status_chip>
           <.status_chip :if={@po_status == :down} kind={:bad}>Not reachable</.status_chip>
+          <.status_chip :if={@po_status == :not_set_up}>Not set up</.status_chip>
           <button type="button" phx-click="test_po_server" class={[small_button(), "ml-1"]}>
             <.icon name="hero-play-mini" class="h-4 w-4" /> Get a test token
           </button>
           <.test_result result={@po_test} />
         </div>
         <p :if={@po_status == :down} class="mt-2 text-[13px] leading-5 text-muted">
-          Downloads that need a token will fail. Check that the container is running and on the same Docker network as Pinchfork.
+          Downloads that need a token will fail. Pinchfork is looking for it at <span class="font-mono">{PoTokenServer.url()}</span>.
+          Check that it's running.
+        </p>
+        <p :if={@po_status == :not_set_up} class="mt-2 text-[13px] leading-5 text-muted">
+          That's fine as long as your downloads work.
         </p>
       </.settings_row>
     </.card>
@@ -949,7 +954,7 @@ defmodule PinchflatWeb.Settings.SettingsLive do
     ~H"""
     <.page_header
       title="Discovery"
-      description="Suggests new channels based on the ones you already have. Scans run when you press Scan Now on the Discovery page."
+      description="Suggests new channels based on the ones you already have. Pinchfork looks for them once a day, or when you press Scan now on the Discovery page."
     />
 
     <.form for={@form} id="settings-form" phx-change="validate" phx-submit="save">
