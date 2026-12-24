@@ -9,6 +9,6 @@ defmodule PinchflatWeb.ErrorHTMLTest do
   end
 
   test "renders 500.html" do
-    assert render_to_string(PinchflatWeb.ErrorHTML, "500", "html", []) =~ "Internal Server Error"
+    assert render_to_string(PinchflatWeb.ErrorHTML, "500", "html", []) =~ "Something went wrong"
   end
 end

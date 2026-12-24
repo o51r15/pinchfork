@@ -117,8 +117,6 @@ defmodule PinchflatWeb.PageSnapshotTest do
       snapshot("12f-source-poster", conn |> get(~p"/sources/#{source}/edit_metadata?tab=poster") |> html_response(200))
 
       snapshot_live("12d-source-edit-advanced", conn, ~p"/sources/#{source}/edit", fn view ->
-        view |> element("#toggle-advanced") |> render_click()
-
         view
         |> form("#source-form", source: %{title_filter_regex: "(?i)chair", min_duration: "1:30"})
         |> render_change()

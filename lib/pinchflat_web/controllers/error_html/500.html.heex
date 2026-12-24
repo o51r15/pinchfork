@@ -1,29 +1,32 @@
-<section>
-  <h2 class="text-title-md2 font-bold text-white">Internal Server Error</h2>
-  <p class="text-body-md text-white mt-2">
-    This shouldn't happen! Please make a
-    <.inline_link href="https://github.com/o51r15/pinchfork/issues/new/choose">GitHub issue</.inline_link>
-    with the following information:
-  </p>
+<.card title="Something went wrong">
+  <div class="flex flex-col gap-4 border-t border-line px-5 py-4 text-sm leading-6 text-muted">
+    <p>Pinchfork ran into a problem it didn't expect. Go back and try again first.</p>
+    <p>
+      If it keeps happening, please <.link
+        href="https://github.com/o51r15/pinchfork/issues/new/choose"
+        target="_blank"
+        rel="noopener"
+        class="font-medium text-accent hover:underline"
+      >report it on GitHub</.link>. Say what you were doing, and paste the text below along with the diagnostic info from <.link
+        href={~p"/system/status"}
+        class="font-medium text-accent hover:underline"
+      >System › Status</.link>.
+    </p>
+    <textarea class="pf-input min-h-72 font-mono text-xs" readonly aria-label="Error details">
+**Status**: `<%= if Map.has_key?(assigns, :status), do: @status, else: "" %>`
+**Reason**: `<%= if Map.has_key?(assigns, :reason), do: inspect(@reason), else: "" %>`
 
-  <ul class="list-disc ml-8 mb-8">
-    <li>What you were doing when you saw this page</li>
-    <li>
-      Your system details and logs from
-      <.inline_link href={~p"/app_info"}>app info</.inline_link>
-    </li>
-    <li>All the information in the textarea below (use select all + copy)</li>
-  </ul>
-  <textarea class="w-full min-h-96 font-mono inline-block rounded-lg" readonly>
-**Status**:
-`<%= if Map.has_key?(assigns, :status), do: @status, else: "" %>`
-
-**Reason**:
-`<%= if Map.has_key?(assigns, :reason), do: inspect(@reason), else: "" %>`
-
-**Stacktrace**:
 ```
-  <%= if Map.has_key?(assigns, :stack), do: Exception.format_stacktrace(@stack), else: "" %>
+<%= if Map.has_key?(assigns, :stack), do: Exception.format_stacktrace(@stack), else: "" %>
 ```
-  </textarea>
-</section>
+    </textarea>
+    <div>
+      <.link
+        href={~p"/sources"}
+        class="inline-flex h-9 items-center rounded-lg bg-accent px-3.5 text-sm font-semibold text-onaccent hover:opacity-90"
+      >
+        Go to Sources
+      </.link>
+    </div>
+  </div>
+</.card>

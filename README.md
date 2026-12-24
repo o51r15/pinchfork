@@ -30,6 +30,7 @@ It's built for keeping a library going rather than grabbing one video: it can re
 - A default yt-dlp video client for every source in Settings › YouTube Access, overridable per source
 - Naming templates for where and how files are stored, with support for Plex, Jellyfin and Kodi
 - RSS feeds, so a podcast app can play a source
+- Filters by title and length, and a start date, for each source
 - A source's name and description can be edited and locked, and you can upload your own poster
 - Public and members-only videos switched on or off separately
 - Separate rules for Shorts and livestreams
@@ -40,13 +41,13 @@ It's built for keeping a library going rather than grabbing one video: it can re
 
 ## Screenshots
 
-A source's page, with its downloads grouped by year:
+A source's page, with its videos grouped by year:
 
 ![A channel's page in Pinchfork, showing its banner, download counts and video list](docs/screenshots/source-page.png)
 
-Adding a source takes a name or a link, and shows what it found before you save it:
+Adding a source goes step by step. Type a name or paste a link, and it shows what it found:
 
-![The Add source page, showing a channel found from its link](docs/screenshots/add-source.png)
+![The first step of adding a source, showing a channel found from its name](docs/screenshots/add-source.png)
 
 ## Install
 
@@ -157,6 +158,11 @@ The [wiki](https://github.com/o51r15/pinchfork/wiki) has the rest, including not
 - Room for the videos you download
 
 Moving an existing Pinchflat library over isn't possible yet: Pinchfork starts with an empty one.
+
+## Help and bug reports
+
+- Something broken, or an idea? [Open an issue](https://github.com/o51r15/pinchfork/issues). System › Status has a button that copies the details to include.
+- A question? Ask in [Discussions](https://github.com/o51r15/pinchfork/discussions). The [FAQ](https://github.com/o51r15/pinchfork/wiki/FAQ) might have it already.
 
 ## Related projects
 
