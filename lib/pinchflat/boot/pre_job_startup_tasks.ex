@@ -115,11 +115,25 @@ defmodule Pinchflat.Boot.PreJobStartupTasks do
   end
 
   defp apply_default_settings do
-    {:ok, yt_dlp_version} = yt_dlp_runner().version()
-    {:ok, apprise_version} = apprise_runner().version()
+    Settings.set(yt_dlp_version: version_of("yt-dlp", yt_dlp_runner()))
+    Settings.set(apprise_version: version_of("Apprise", apprise_runner()))
+  end
 
-    Settings.set(yt_dlp_version: yt_dlp_version)
-    Settings.set(apprise_version: apprise_version)
+  # Without yt-dlp nothing downloads, and without Apprise there are no notifications. The app
+  # itself still works then, and can show what's wrong. That beats not starting at all.
+  defp version_of(name, runner) do
+    case runner.version() do
+      {:ok, version} ->
+        version
+
+      {:error, message} ->
+        Logger.error("#{name} doesn't work: #{message}")
+        nil
+    end
+  rescue
+    error ->
+      Logger.error("#{name} doesn't work: #{Exception.message(error)}")
+      nil
   end
 
   defp run_app_init_script do

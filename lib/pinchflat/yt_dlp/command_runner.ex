@@ -166,8 +166,13 @@ defmodule Pinchflat.YtDlp.CommandRunner do
       :windows_filenames,
       :quiet,
       cache_dir: Path.join(Application.get_env(:pinchflat, :tmpfile_directory), "yt-dlp-cache")
-    ] ++ plugin_dir_options()
+    ] ++ encoding_options(:os.type()) ++ plugin_dir_options()
   end
+
+  # On Windows yt-dlp writes its messages in the PC's old code page, where a title in Japanese
+  # turns into bytes that aren't text to us, and that the database refuses.
+  defp encoding_options({:win32, _}), do: [encoding: "utf-8"]
+  defp encoding_options(_), do: []
 
   defp progress_options(addl_opts) do
     if Keyword.has_key?(addl_opts, :on_progress), do: ProgressOutput.options(), else: []

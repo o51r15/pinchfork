@@ -44,6 +44,16 @@ jobs:
           node-version: '20'
           package-manager-cache: false
 
+      - name: Set up Go
+        uses: actions/setup-go@v6
+        with:
+          go-version-file: windows/go.mod
+          cache-dependency-path: windows/go.sum
+
+      - name: Build pinchfork-host
+        shell: pwsh
+        run: tooling/windows/build.ps1
+
       - name: Start PostgreSQL 16
         shell: pwsh
         run: |
@@ -96,3 +106,4 @@ jobs:
           mix assets.deploy
           mix release
           test -f _build/prod/rel/pinchflat/bin/pinchflat.bat
+          test -f _build/prod/rel/pinchflat/lib/pinchflat-*/priv/pinchfork-host.exe

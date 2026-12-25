@@ -123,6 +123,20 @@ defmodule Pinchflat.Boot.PreJobStartupTasksTest do
     end
   end
 
+  describe "when a program is missing or broken" do
+    test "the app still starts, without a version for it" do
+      Settings.set(yt_dlp_version: "1")
+      Settings.set(apprise_version: "2")
+      expect(YtDlpRunnerMock, :version, fn -> {:error, "The program isn't installed"} end)
+      expect(AppriseRunnerMock, :version, fn -> raise ErlangError, original: :eacces end)
+
+      assert {:ok, _} = PreJobStartupTasks.init(%{})
+
+      refute Settings.get!(:yt_dlp_version)
+      refute Settings.get!(:apprise_version)
+    end
+  end
+
   describe "run_app_init_script" do
     test "calls the app_init user script runner" do
       expect(UserScriptRunnerMock, :run, fn :app_init, data ->

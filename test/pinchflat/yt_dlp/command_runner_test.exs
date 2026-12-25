@@ -19,7 +19,7 @@ defmodule Pinchflat.YtDlp.CommandRunnerTest do
     end
 
     test "considers a 101 exit code as being successful" do
-      wrap_executable(Path.absname("test/support/scripts/yt-dlp-mocks/101_exit_code.sh"), fn ->
+      wrap_executable(mock_executable("101_exit_code"), fn ->
         assert {:ok, _output} = Runner.run(@media_url, :foo, [], "")
       end)
     end
@@ -33,19 +33,20 @@ defmodule Pinchflat.YtDlp.CommandRunnerTest do
     test "automatically includes the --print-to-file flag" do
       assert {:ok, output} = Runner.run(@media_url, :foo, [], "%(id)s")
 
-      assert String.contains?(output, "--print-to-file %(id)s /tmp/")
+      assert String.contains?(output, "--print-to-file %(id)s #{Application.get_env(:pinchflat, :tmpfile_directory)}")
     end
 
     test "returns the output and status when the command fails" do
-      wrap_executable("/bin/false", fn ->
+      wrap_executable(mock_executable("1_exit_code"), fn ->
         assert {:error, "", 1} = Runner.run(@media_url, :foo, [], "")
       end)
     end
 
     test "optionally lets you specify an output_filepath" do
-      assert {:ok, output} = Runner.run(@media_url, :foo, [], "%(id)s", output_filepath: "/tmp/yt-dlp-output.json")
+      filepath = Path.join(System.tmp_dir!(), "yt-dlp-output.json")
+      assert {:ok, output} = Runner.run(@media_url, :foo, [], "%(id)s", output_filepath: filepath)
 
-      assert String.contains?(output, "--print-to-file %(id)s /tmp/yt-dlp-output.json")
+      assert String.contains?(output, "--print-to-file %(id)s #{filepath}")
     end
   end
 
@@ -155,10 +156,16 @@ defmodule Pinchflat.YtDlp.CommandRunnerTest do
       assert String.contains?(output, "--quiet")
     end
 
+    test "asks for UTF-8 on Windows only" do
+      assert {:ok, output} = Runner.run(@media_url, :foo, [], "")
+
+      assert String.contains?(output, "--encoding utf-8") == match?({:win32, _}, :os.type())
+    end
+
     test "sets the cache directory" do
       assert {:ok, output} = Runner.run(@media_url, :foo, [], "")
 
-      assert String.contains?(output, "--cache-dir /tmp/test/tmpfiles/yt-dlp-cache")
+      assert String.contains?(output, "--cache-dir #{Application.get_env(:pinchflat, :tmpfile_directory)}/yt-dlp-cache")
     end
   end
 

@@ -58,6 +58,16 @@ defmodule Pinchflat.TestingHelperMethods do
     |> Phoenix.json_library().decode!()
   end
 
+  @doc """
+  The path of a stand-in for a real program: a script in test/support/scripts/yt-dlp-mocks. On
+  Windows it's an .exe of the same name, see tooling/windows/build.ps1.
+  """
+  def mock_executable(name) do
+    extension = if match?({:win32, _}, :os.type()), do: ".exe", else: ".sh"
+
+    Path.absname("test/support/scripts/yt-dlp-mocks/" <> name <> extension)
+  end
+
   def create_platform_directories do
     File.mkdir_p!(Application.get_env(:pinchflat, :media_directory))
     File.mkdir_p!(Application.get_env(:pinchflat, :metadata_directory))

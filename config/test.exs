@@ -1,9 +1,13 @@
 import Config
 
+# On Windows these are all copies of the program in windows/mocks
+mock_extension = if match?({:win32, _}, :os.type()), do: ".exe", else: ".sh"
+yt_dlp_mock = Path.join([File.cwd!(), "test/support/scripts/yt-dlp-mocks", "repeater" <> mock_extension])
+
 config :pinchflat,
   # Specifying backend data here makes mocking and local testing SUPER easy
-  yt_dlp_executable: Path.join([File.cwd!(), "/test/support/scripts/yt-dlp-mocks/repeater.sh"]),
-  apprise_executable: Path.join([File.cwd!(), "/test/support/scripts/yt-dlp-mocks/repeater.sh"]),
+  yt_dlp_executable: yt_dlp_mock,
+  apprise_executable: yt_dlp_mock,
   media_directory: Path.join([System.tmp_dir!(), "test", "media"]),
   metadata_directory: Path.join([System.tmp_dir!(), "test", "metadata"]),
   tmpfile_directory: Path.join([System.tmp_dir!(), "test", "tmpfiles"]),

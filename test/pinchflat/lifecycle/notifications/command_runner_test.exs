@@ -35,7 +35,7 @@ defmodule Pinchflat.Lifecycle.Notifications.CommandRunnerTest do
     end
 
     test "returns the output when the command fails" do
-      wrap_executable("/bin/false", fn ->
+      wrap_executable(mock_executable("1_exit_code"), fn ->
         assert {:error, ""} = Runner.run("server_1", [])
       end)
     end

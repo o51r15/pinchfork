@@ -42,6 +42,10 @@ npm-debug.log
 scratchpad.md
 /scratchpad/
 
+# Built from windows/ by tooling/windows/build.ps1
+/priv/pinchfork-host.exe
+/test/support/scripts/yt-dlp-mocks/*.exe
+
 # Database files
 *.db
 *.db-*

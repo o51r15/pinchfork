@@ -29,6 +29,7 @@
 /doc/
 /docs/
 /test/
+/windows/
 /tmp/
 .elixir_ls
 
