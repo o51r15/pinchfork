@@ -34,6 +34,7 @@ SolidCompression=yes
 LZMAUseSeparateProcess=yes
 WizardStyle=modern
 SetupIconFile=pinchfork.ico
+WizardSmallImageFile=pinchfork.png
 UninstallDisplayIcon={app}\pinchfork.ico
 OutputBaseFilename=PinchforkSetup-{#Version}
 CloseApplications=no
@@ -43,6 +44,10 @@ SetupLogging=yes
 WelcomeLabel2=This installs [name/ver] on your computer.%n%nIt runs quietly in the background, also after a restart, and you use it in your browser.
 FinishedLabel=Pinchfork is installed and starting. You use it in your browser: there's a shortcut in the Start menu.
 FinishedHeadingLabel=Pinchfork is installed
+WizardSelectTasks=Two more things
+SelectTasksDesc=Both are fine as they are.
+SelectTasksLabel2=Take the check mark away if you don't want one of these.
+ReadyMemoTasks=Also:
 
 [Tasks]
 Name: desktopicon; Description: "Put a Pinchfork shortcut on the desktop"
