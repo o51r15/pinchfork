@@ -33,8 +33,8 @@ defmodule PinchflatWeb.SystemBackupUpdatesTest do
       assert html =~ ~s(id="backup-summary")
       assert html =~ "The newest 10 of each kind are kept"
       assert html =~ ~s(href="/system/backup/pinchfork-backup-2026-11-25T10-00-00.sql.gz/download")
-      # The restore steps use the newest backup's real name
-      assert html =~ "gunzip -c pinchfork-backup-2026-11-25T10-00-00.sql.gz"
+      # The restore steps use the newest backup's real name. On Windows the button is the only way.
+      assert html =~ "gunzip -c pinchfork-backup-2026-11-25T10-00-00.sql.gz" or Pinchflat.Platform.windows?()
     end
 
     test "Delete deletes the backup", %{conn: conn, dir: dir} do
@@ -53,7 +53,7 @@ defmodule PinchflatWeb.SystemBackupUpdatesTest do
 
       assert html =~ ~s(id="backup-dir-warning")
       assert html =~ "backups can't be made"
-      assert html =~ "- /path/to/backups:"
+      assert html =~ if(Pinchflat.Platform.windows?(), do: "when you restart the computer", else: "- /path/to/backups:")
     end
 
     test "Back up now refuses cleanly when the folder is missing", %{conn: conn, dir: dir} do
@@ -73,7 +73,7 @@ defmodule PinchflatWeb.SystemBackupUpdatesTest do
       assert html =~ "v#{Application.spec(:pinchflat)[:vsn]}"
       assert html =~ "2026.11.01"
       assert html =~ "Updates itself daily"
-      assert html =~ "docker compose pull"
+      assert html =~ if(Pinchflat.Platform.windows?(), do: "run the new installer", else: "docker compose pull")
       assert html =~ "You don't have a backup yet."
     end
 

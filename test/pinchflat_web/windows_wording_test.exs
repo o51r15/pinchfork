@@ -10,6 +10,8 @@ defmodule PinchflatWeb.WindowsWordingTest do
                  /system/status /system/backup /system/updates) do
     test "#{path} doesn't mention Docker", %{conn: conn} do
       html = conn |> get(unquote(path)) |> html_response(200)
+      # The one place it belongs: for people who move here from it
+      html = String.replace(html, "from Pinchfork in Docker", "")
 
       refute html =~ ~r/docker|compose file|the host\b|inside the container|POT_PROVIDER_URL/i
     end

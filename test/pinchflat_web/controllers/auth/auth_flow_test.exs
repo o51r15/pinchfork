@@ -140,7 +140,7 @@ defmodule PinchflatWeb.Auth.AuthFlowTest do
       html = conn |> get(~p"/login") |> html_response(200)
 
       assert html =~ "Sign in"
-      assert html =~ "reset_password"
+      assert html =~ if(Pinchflat.Platform.windows?(), do: "Reset a Pinchfork password", else: "reset_password")
     end
   end
 

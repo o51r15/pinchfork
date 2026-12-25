@@ -29,6 +29,6 @@ defmodule Pinchflat.FolderChecksTest do
     downloads = check([], :downloads)
     assert downloads.state == :bad
     assert downloads.result == "Can't write to it"
-    assert downloads.advice =~ "permissions"
+    assert downloads.advice =~ if(Pinchflat.Platform.windows?(), do: "installer", else: "permissions")
   end
 end
