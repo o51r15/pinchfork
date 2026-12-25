@@ -18,6 +18,8 @@ const exitRestart = 75
 
 const databaseName = "pinchflat"
 
+const detailsInLog = `The file logs\service.log in C:\ProgramData\Pinchfork says more.`
+
 var errStopping = errors.New("stopping")
 
 type exitError struct{ code int }
@@ -93,7 +95,9 @@ func (s *supervisor) runOnce() error {
 		}
 		s.page = &statusPage{address: address}
 	}
-	s.showPage("")
+	if err := s.showPage(""); err != nil {
+		return err
+	}
 
 	for _, folder := range []string{"backups", "config", "logs", "staging", "temp", "tools"} {
 		if err := os.MkdirAll(s.path(folder), 0o700); err != nil {
@@ -119,8 +123,7 @@ func (s *supervisor) runOnce() error {
 			if errors.Is(err, errStopping) {
 				return err
 			}
-			s.log.printf("%s failed (%v):\n%s", step, err, output)
-			return errors.New(explanation(output))
+			return s.failure(explanation(output), fmt.Sprintf("%s: %v\n%s", step, err, output))
 		}
 	}
 
@@ -154,12 +157,15 @@ func (s *supervisor) runApp(database *child) error {
 			return errStopping
 		case <-database.done:
 			app.stop(5 * time.Second)
-			return fmt.Errorf("The database stopped by itself:\n%s", explanation(database.out.String()))
+			return s.failure("The database stopped by itself. "+detailsInLog, database.out.String())
 		case <-app.done:
 		}
 
 		if app.exitCode() != exitRestart {
-			return fmt.Errorf("Pinchfork stopped by itself (exit code %d):\n%s", app.exitCode(), explanation(app.out.String()))
+			return s.failure(
+				"Pinchfork stopped by itself. "+detailsInLog,
+				fmt.Sprintf("Exit code %d\n%s", app.exitCode(), app.out.String()),
+			)
 		}
 		s.log.printf("Pinchfork asked to be restarted")
 		s.showPage("")
@@ -220,7 +226,7 @@ func (s *supervisor) waitForDatabase(database *child) error {
 			return err
 		}
 		if !database.running() {
-			return fmt.Errorf("The database can't start:\n%s", explanation(database.out.String()))
+			return s.failure("The database can't start. "+detailsInLog, database.out.String())
 		}
 		if err := s.pause(time.Second); err != nil {
 			return err
@@ -259,8 +265,7 @@ func (s *supervisor) createDatabaseFolder(folder string) error {
 		return err
 	}
 	if err != nil {
-		s.log.printf("initdb failed (%v):\n%s", err, output)
-		return fmt.Errorf("The database can't be created:\n%s", explanation(output))
+		return s.failure("The database can't be created. "+detailsInLog, fmt.Sprintf("initdb: %v\n%s", err, output))
 	}
 	return os.Rename(unfinished, folder)
 }
@@ -282,7 +287,7 @@ func (s *supervisor) createDatabase() error {
 		output, err = psql("CREATE DATABASE " + databaseName)
 	}
 	if err != nil && !errors.Is(err, errStopping) {
-		return fmt.Errorf("The database doesn't let Pinchfork in:\n%s", explanation(output))
+		return s.failure("The database doesn't let Pinchfork in. "+detailsInLog, output)
 	}
 	return err
 }
@@ -434,13 +439,23 @@ func (s *supervisor) plainEnv(changes map[string]string) []string {
 	return environment(os.Environ(), all)
 }
 
-func (s *supervisor) showPage(problem string) {
+// failure is an error with a message for the status page. The details go to the log.
+func (s *supervisor) failure(message, details string) error {
+	s.log.printf("%s", strings.TrimSpace(details))
+	return errors.New(message)
+}
+
+func (s *supervisor) showPage(problem string) error {
 	if s.page == nil {
-		return
+		return nil
 	}
 	if err := s.page.show(problem); err != nil {
-		s.log.printf("%v. Is another program using that port? Installing Pinchfork again lets you pick another one.", err)
+		return fmt.Errorf(
+			"%w. Another program probably uses port %d. Installing Pinchfork again lets you pick another one",
+			err, s.settings.Port,
+		)
 	}
+	return nil
 }
 
 func (s *supervisor) pause(duration time.Duration) error {

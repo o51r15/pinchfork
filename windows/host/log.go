@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"fmt"
 	"os"
+	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -60,8 +61,12 @@ func (t *tail) Write(p []byte) (int, error) {
 func (t *tail) String() string {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	return strings.TrimSpace(string(bytes.ToValidUTF8(t.buf, []byte("?"))))
+	text := string(bytes.ToValidUTF8(t.buf, []byte("?")))
+	return strings.TrimSpace(colors.ReplaceAllString(text, ""))
 }
+
+// What programs put in their output to color it in a terminal
+var colors = regexp.MustCompile("\x1b\\[[0-9;]*m")
 
 // explanation finds what the app wrote for people (Pinchflat.Env.stop/1 puts it between two
 // lines of ====) in everything else it wrote. Without one, it's the last lines.
