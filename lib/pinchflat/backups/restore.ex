@@ -14,7 +14,7 @@ defmodule Pinchflat.Backups.Restore do
     5. In ONE transaction: drop and recreate the public schema, then load the dump. Postgres
        DDL is transactional, so if anything fails the database is exactly as it was.
     6. Run any migrations newer than the backup.
-    7. Restart Pinchfork's runtime (`:init.restart/0`; the container keeps running). Reloading
+    7. Restart Pinchfork's runtime (`Platform.restart/0`; the container keeps running). Reloading
        recreates tables and types with new internal ids, and Postgrex caches type ids for the
        life of the runtime, so without a restart Oban keeps failing with "cache lookup failed
        for type" (seen on the test stack: once a minute until restarted). Jobs stay paused
@@ -347,7 +347,7 @@ defmodule Pinchflat.Backups.Restore do
   defp schedule_restart do
     spawn(fn ->
       Process.sleep(@restart_delay_ms)
-      :init.restart()
+      Platform.restart()
     end)
   end
 

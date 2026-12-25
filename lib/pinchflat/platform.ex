@@ -7,6 +7,8 @@ defmodule Pinchflat.Platform do
   in. That way the same file always has the same path.
   """
 
+  @restart_exit_code 75
+
   @path_keys ~w(filename _filename filepath infojson_filename)
 
   @doc """
@@ -45,8 +47,7 @@ defmodule Pinchflat.Platform do
   Teaches Erlang to use files with an emoji in their name, which it can't on Windows. The file
   tooling/windows/patch_file_module.exs explains how, and makes what's loaded here.
 
-  Has to run before anything touches the user's files, so config/runtime.exs does it. That's also
-  run again after a restore, which restarts Erlang with its original modules.
+  Has to run before anything touches the user's files, so config/runtime.exs does it.
 
   Returns :ok
   """
@@ -60,6 +61,15 @@ defmodule Pinchflat.Platform do
     end
 
     :ok
+  end
+
+  @doc """
+  Restarts Pinchfork. On Windows, Erlang can't start over inside the same program: its encryption
+  fails to load a second time. So there it stops, with an exit code that tells the Pinchfork
+  service (windows/host/service.go) to start it again right away.
+  """
+  def restart(os \\ :os.type()) do
+    if windows?(os), do: System.stop(@restart_exit_code), else: :init.restart()
   end
 
   @doc """
