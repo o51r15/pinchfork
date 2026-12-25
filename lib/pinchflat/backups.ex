@@ -160,9 +160,21 @@ defmodule Pinchflat.Backups do
     error in Env.Error -> {:error, error.message}
   end
 
-  defp run_pg_dump(%{host: host, port: port, user: user, pass: pass, db: db}, kind) do
+  # Two backups in the same second would get the same name, and the second would replace the first
+  defp free_sql_filename(kind) do
     timestamp = DateTime.utc_now() |> Calendar.strftime("%Y-%m-%dT%H-%M-%S")
     sql_filename = "#{@prefixes[kind]}#{timestamp}.sql"
+
+    if File.exists?(Path.join(backup_dir(), sql_filename <> ".gz")) do
+      Process.sleep(200)
+      free_sql_filename(kind)
+    else
+      sql_filename
+    end
+  end
+
+  defp run_pg_dump(%{host: host, port: port, user: user, pass: pass, db: db}, kind) do
+    sql_filename = free_sql_filename(kind)
     gz_filename = "#{sql_filename}.gz"
     sql_path = Path.join(dump_dir(), sql_filename)
     gz_path = Path.join(backup_dir(), gz_filename)
