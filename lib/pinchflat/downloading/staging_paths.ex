@@ -53,6 +53,38 @@ defmodule Pinchflat.Downloading.StagingPaths do
     Path.join(staging_base(), sanitize(media_id))
   end
 
+  @doc """
+  yt-dlp moves the finished files out of the staging directory, but for thumbnails and subtitles
+  it still says where they were before that. This corrects every such path in what it says about
+  a video, wherever it is in there.
+
+  Returns the same term()
+  """
+  def moved_to_final(yt_dlp_output, %MediaItem{} = media_item) do
+    walk(yt_dlp_output, staging_dir_for(media_item) <> "/")
+  end
+
+  @doc """
+  Where a file in a staging directory ends up, or the path itself if it isn't in one.
+
+  Returns binary()
+  """
+  def final_path(filepath) do
+    base = staging_base() <> "/"
+
+    with true <- String.starts_with?(filepath, base),
+         [_media_id, rest] <- filepath |> String.replace_prefix(base, "") |> String.split("/", parts: 2) do
+      Path.join(Application.get_env(:pinchflat, :media_directory), rest)
+    else
+      _ -> filepath
+    end
+  end
+
+  defp walk(%{} = map, dir), do: Map.new(map, fn {key, value} -> {key, walk(value, dir)} end)
+  defp walk(list, dir) when is_list(list), do: Enum.map(list, &walk(&1, dir))
+  defp walk(text, dir) when is_binary(text), do: if(String.starts_with?(text, dir), do: final_path(text), else: text)
+  defp walk(other, _dir), do: other
+
   defp sanitize(nil), do: "_unknown"
 
   # Empty, "." and ".." would resolve to the staging base itself or its parent. Never allow that.

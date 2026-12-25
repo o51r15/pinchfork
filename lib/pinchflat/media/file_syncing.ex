@@ -10,6 +10,7 @@ defmodule Pinchflat.Media.FileSyncing do
   alias Pinchflat.Sources.Source
   alias Pinchflat.Utils.MapUtils
   alias Pinchflat.Media.MediaItem
+  alias Pinchflat.Downloading.StagingPaths
   alias Pinchflat.Utils.FilesystemUtils, as: FSUtils
 
   @media_extensions ~w(.mkv .mp4 .m4v .webm .mov .avi .ts .m4a .mp3 .opus .ogg .flac .aac .wav)
@@ -140,39 +141,61 @@ defmodule Pinchflat.Media.FileSyncing do
 
   @doc """
   Goes through every downloaded video and corrects what can be corrected without guessing: the
-  name of a video that was converted to another type, and a size that was never recorded. Never
-  marks anything as missing.
+  name of a video that was converted to another type, a size that was never recorded, and
+  thumbnails and subtitles that weren't recorded right (before version 0.6.6, with LOCALTEMP on).
+  Never marks anything as missing.
 
   Returns the number of videos corrected :: integer()
   """
   def repair_all do
     from(m in MediaItem,
       where: not is_nil(m.media_filepath),
-      select: struct(m, [:id, :media_filepath, :media_size_bytes])
+      select: struct(m, [:id, :media_filepath, :media_size_bytes, :thumbnail_filepath, :subtitle_filepaths])
     )
     |> Repo.all()
     |> Enum.count(&repair/1)
   end
 
-  # Writes only these two columns, straight to the row: the list can be long, and a download may
+  # Writes only what's wrong, straight to the row: the list can be long, and a download may
   # be changing the rest of the video at the same time
   defp repair(media_item) do
-    filepath = locate(media_item.media_filepath)
-
-    cond do
-      filepath == nil ->
+    case locate(media_item.media_filepath) do
+      nil ->
         false
 
-      filepath == media_item.media_filepath and media_item.media_size_bytes != nil ->
-        false
+      filepath ->
+        renamed? = filepath != media_item.media_filepath
 
-      true ->
-        {count, _} =
-          from(m in MediaItem, where: m.id == ^media_item.id and m.media_filepath == ^media_item.media_filepath)
-          |> Repo.update_all(set: [media_filepath: filepath, media_size_bytes: file_size(filepath)])
+        attrs = [
+          media_filepath: filepath,
+          media_size_bytes: if(renamed?, do: nil, else: media_item.media_size_bytes) || file_size(filepath),
+          thumbnail_filepath: media_item.thumbnail_filepath || thumbnail_of(media_item.media_filepath),
+          subtitle_filepaths: out_of_staging(media_item.subtitle_filepaths)
+        ]
 
-        count == 1
+        case Enum.reject(attrs, fn {key, value} -> Map.get(media_item, key) == value end) do
+          [] ->
+            false
+
+          changes ->
+            {count, _} =
+              from(m in MediaItem, where: m.id == ^media_item.id and m.media_filepath == ^media_item.media_filepath)
+              |> Repo.update_all(set: changes)
+
+            count == 1
+        end
     end
+  end
+
+  # The name DownloadOptionBuilder gives a video's thumbnail
+  defp thumbnail_of(media_filepath), do: existing(Path.rootname(media_filepath) <> "-thumb.jpg")
+
+  # Subtitles that are only put inside the video are gone from the disk, so those are left out
+  defp out_of_staging(subtitles) do
+    Enum.flat_map(subtitles || [], fn [language, filepath] ->
+      final = filepath && StagingPaths.final_path(filepath)
+      if final == filepath or existing(final), do: [[language, final]], else: []
+    end)
   end
 
   defp handle_file_deletion(old_attributes, new_attributes) do

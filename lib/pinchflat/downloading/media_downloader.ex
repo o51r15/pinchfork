@@ -20,6 +20,7 @@ defmodule Pinchflat.Downloading.MediaDownloader do
   alias Pinchflat.Metadata.MetadataFileHelpers
   alias Pinchflat.Utils.FilesystemUtils
   alias Pinchflat.Downloading.Progress
+  alias Pinchflat.Downloading.StagingPaths
   alias Pinchflat.Downloading.DownloadOptionBuilder
   alias Pinchflat.Sources.Source
 
@@ -150,6 +151,8 @@ defmodule Pinchflat.Downloading.MediaDownloader do
   end
 
   defp update_media_item_from_parsed_json(media_with_preloads, parsed_json) do
+    parsed_json = StagingPaths.moved_to_final(parsed_json, media_with_preloads)
+
     parsed_attrs =
       parsed_json
       |> MetadataParser.parse_for_media_item()

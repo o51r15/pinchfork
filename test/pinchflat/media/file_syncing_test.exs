@@ -4,6 +4,7 @@ defmodule Pinchflat.Media.FileSyncingTest do
   import Pinchflat.MediaFixtures
 
   alias Pinchflat.Media.FileSyncing
+  alias Pinchflat.Downloading.StagingPaths
 
   describe "delete_outdated_files/2" do
     test "deletes outdated non-subtitle files" do
@@ -78,6 +79,31 @@ defmodule Pinchflat.Media.FileSyncingTest do
       assert Repo.reload!(unsized).media_size_bytes > 0
       assert Repo.reload!(gone).media_filepath == "/tmp/gone.mp4"
 
+      assert FileSyncing.repair_all() == 0
+    end
+
+    test "corrects thumbnails and subtitles that were recorded in the staging directory, or not at all" do
+      downloads = Application.get_env(:pinchflat, :media_directory)
+      folder = "repair-#{System.unique_integer([:positive])}"
+      on_exit(fn -> File.rm_rf!(Path.join(downloads, folder)) end)
+      File.mkdir_p!(Path.join(downloads, folder))
+      for name <- ~w(x.mp4 x-thumb.jpg x.en.srt), do: File.write!(Path.join([downloads, folder, name]), "hi")
+
+      staged = &Path.join([StagingPaths.staging_base(), "some_id", folder, &1])
+
+      media_item =
+        media_item_fixture(%{
+          media_filepath: Path.join([downloads, folder, "x.mp4"]),
+          media_size_bytes: 2,
+          thumbnail_filepath: nil,
+          subtitle_filepaths: [["de", staged.("x.de.srt")], ["en", staged.("x.en.srt")]]
+        })
+
+      assert FileSyncing.repair_all() == 1
+
+      media_item = Repo.reload!(media_item)
+      assert media_item.thumbnail_filepath == Path.join([downloads, folder, "x-thumb.jpg"])
+      assert media_item.subtitle_filepaths == [["en", Path.join([downloads, folder, "x.en.srt"])]]
       assert FileSyncing.repair_all() == 0
     end
   end
