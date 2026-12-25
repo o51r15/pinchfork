@@ -15,7 +15,12 @@ $downloads = "$env:USERPROFILE\Videos\Vidéos ü 日本 🎬"
 $failed = 0
 
 function Check($what, $ok, $details = '') {
-  if ($ok) { "PASS  $what" } else { "FAIL  $what  $details"; $script:failed++ }
+  if ($ok) { "PASS  $what" } else {
+    "FAIL  $what  $details"
+    # Shows it on the run's page
+    "::error::$what $(("$details" -replace '\s+', ' '))"
+    $script:failed++
+  }
 }
 
 function Install($options, $name) {

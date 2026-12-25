@@ -102,12 +102,12 @@ begin
     Result := GetPreviousData(Name, Default);
 end;
 
-function Host(const Program, Parameters: String; var Output: String): Boolean;
+function Host(const FileName, Parameters: String; var Output: String): Boolean;
 var
   Code: Integer;
   Captured: TExecOutput;
 begin
-  Result := ExecAndCaptureOutput(Program, Parameters, '', SW_HIDE, ewWaitUntilTerminated, Code, Captured);
+  Result := ExecAndCaptureOutput(FileName, Parameters, '', SW_HIDE, ewWaitUntilTerminated, Code, Captured);
   if Result then begin
     Output := Trim(StringJoin(#13#10, Captured.StdOut) + #13#10 + StringJoin(#13#10, Captured.StdErr));
     Result := Code = 0;

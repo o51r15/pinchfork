@@ -24,7 +24,7 @@ if (-not (Test-Path "$inno\ISCC.exe")) {
 
 $version = [regex]::Match((Get-Content "$root\mix.exs" -Raw), 'version: "([^"]+)"').Groups[1].Value
 $folder = (New-Item -ItemType Directory -Force $Destination).FullName
-& "$inno\ISCC.exe" /Q "/DVersion=$version" "/DSource=$((Resolve-Path $Source).Path)" "/DVcRedist=$((Resolve-Path "$Cache\vc_redist.x64.exe").Path)" "/O$folder" "$root\windows\installer\pinchfork.iss"
-if ($LASTEXITCODE) { throw "The installer didn't build" }
+& "$inno\ISCC.exe" /Q "/DVersion=$version" "/DSource=$((Resolve-Path $Source).Path)" "/DVcRedist=$((Resolve-Path "$Cache\vc_redist.x64.exe").Path)" "/O$folder" "$root\windows\installer\pinchfork.iss" 2>&1 | Tee-Object -Variable output
+if ($LASTEXITCODE) { throw "The installer didn't build: $output" }
 
 Get-Item "$folder\PinchforkSetup-$version.exe" | ForEach-Object { "$($_.FullName): $([math]::Round($_.Length / 1MB)) MB" }
