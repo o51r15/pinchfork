@@ -177,6 +177,9 @@ defmodule Pinchflat.Backups do
       "-d",
       db,
       "--no-password",
+      # So it can be restored where the database user has another name
+      "--no-owner",
+      "--no-privileges",
       "--format=plain",
       "--file=#{sql_path}"
     ]
