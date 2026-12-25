@@ -42,6 +42,8 @@ defmodule Pinchflat.Boot.PreJobStartupTasks do
 
   def init(state) do
     TempFiles.delete_all()
+    # Nothing of ours is running yet, so all of these are left over
+    TempFiles.delete_unpacked_programs(hours: 0)
     ensure_tmpfile_directory()
     reset_executing_jobs()
     create_blank_yt_dlp_files()

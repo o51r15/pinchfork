@@ -48,7 +48,7 @@ defmodule Pinchflat.MediaFixtures do
 
   def media_item_with_metadata_attachments(attrs \\ %{}) do
     metadata_dir =
-      Path.join(Application.get_env(:pinchflat, :metadata_directory), "#{:rand.uniform(1_000_000)}")
+      Path.join(Application.get_env(:pinchflat, :metadata_directory), "#{System.unique_integer([:positive])}")
 
     json_gz_filepath = Path.join(metadata_dir, "metadata.json.gz")
     thumbnail_filepath = Path.join(metadata_dir, "thumbnail.jpg")
@@ -71,7 +71,7 @@ defmodule Pinchflat.MediaFixtures do
     base_dir =
       Path.join([
         Application.get_env(:pinchflat, :media_directory),
-        "#{:rand.uniform(1_000_000)}"
+        "#{System.unique_integer([:positive])}"
       ])
 
     stored_media_filepath = Path.join(base_dir, "media.mp4")

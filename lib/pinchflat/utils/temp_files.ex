@@ -32,6 +32,26 @@ defmodule Pinchflat.Utils.TempFiles do
     |> Enum.sum()
   end
 
+  @doc """
+  yt-dlp unpacks itself into a folder of 85 MB in the system's temporary folder, and deletes it
+  when it's done. When it's stopped halfway (a cancelled download, a page
+  that was closed), it stays. Nothing runs for as long as two days, so older ones are leftovers.
+
+  Returns the number of folders deleted :: integer()
+  """
+  def delete_unpacked_programs(opts \\ []) do
+    cutoff = System.os_time(:second) - Keyword.get(opts, :hours, 48) * 3600
+    directory = Keyword.get(opts, :directory, System.tmp_dir!())
+
+    directory
+    |> Path.join("_MEI*")
+    |> Path.wildcard()
+    |> Enum.count(fn path ->
+      match?({:ok, %{type: :directory, mtime: mtime}} when mtime <= cutoff, File.lstat(path, time: :posix)) and
+        match?({:ok, _}, File.rm_rf(path))
+    end)
+  end
+
   defp clean(path, cutoff) do
     case File.lstat(path, time: :posix) do
       {:ok, %{type: :directory}} ->

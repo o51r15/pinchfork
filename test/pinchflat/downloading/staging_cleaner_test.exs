@@ -101,4 +101,53 @@ defmodule Pinchflat.Downloading.StagingCleanerTest do
                Path.join(StagingPaths.staging_base(), "_unknown")
     end
   end
+
+  describe "clean_leftovers/0" do
+    @describetag :tmp_dir
+
+    setup %{tmp_dir: tmp_dir} do
+      before = Application.get_env(:pinchflat, :staging_directory)
+      Application.put_env(:pinchflat, :staging_directory, tmp_dir)
+
+      on_exit(fn ->
+        if before,
+          do: Application.put_env(:pinchflat, :staging_directory, before),
+          else: Application.delete_env(:pinchflat, :staging_directory)
+      end)
+    end
+
+    defp staged(directory, age_in_days) do
+      File.mkdir_p!(Path.join(directory, "shows/Season 1"))
+      File.write!(Path.join(directory, "shows/Season 1/video.mp4.part"), "x")
+      File.touch!(directory, System.os_time(:second) - age_in_days * 86_400)
+      directory
+    end
+
+    test "removes old ones, unless they're being downloaded or aren't ours", %{media_item: media_item, tmp_dir: tmp_dir} do
+      System.put_env("LOCALTEMP", "true")
+      downloading = media_item_fixture(source_id: media_item.source_id)
+      recent = media_item_fixture(source_id: media_item.source_id)
+
+      %{id: downloading.id}
+      |> Pinchflat.Downloading.MediaDownloadWorker.new(state: "executing")
+      |> Repo.insert!()
+
+      old_dir = staged(StagingPaths.staging_dir_for(media_item), 3)
+      downloading_dir = staged(StagingPaths.staging_dir_for(downloading), 3)
+      recent_dir = staged(StagingPaths.staging_dir_for(recent), 0)
+      other_dir = staged(Path.join(tmp_dir, "Holiday photos"), 300)
+
+      assert StagingCleaner.clean_leftovers() == 1
+      refute File.exists?(old_dir)
+      for dir <- [downloading_dir, recent_dir, other_dir], do: assert(File.exists?(dir))
+    end
+
+    test "does nothing when LOCALTEMP is off", %{media_item: media_item} do
+      System.delete_env("LOCALTEMP")
+      dir = staged(StagingPaths.staging_dir_for(media_item), 3)
+
+      assert StagingCleaner.clean_leftovers() == 0
+      assert File.exists?(dir)
+    end
+  end
 end

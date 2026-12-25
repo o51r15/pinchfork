@@ -21,8 +21,8 @@ defmodule Pinchflat.SourcesFixtures do
           attrs,
           %{
             enabled: true,
-            collection_name: "Source ##{:rand.uniform(1_000_000)}",
-            collection_id: Base.encode16(:crypto.hash(:md5, "#{:rand.uniform(1_000_000)}")),
+            collection_name: "Source ##{System.unique_integer([:positive])}",
+            collection_id: Base.encode16(:crypto.hash(:md5, "#{System.unique_integer([:positive])}")),
             collection_type: "channel",
             custom_name: "Cool and good internal name!",
             description: "This is a description",
@@ -54,7 +54,7 @@ defmodule Pinchflat.SourcesFixtures do
 
   def source_with_metadata_attachments(attrs \\ %{}) do
     metadata_dir =
-      Path.join(Application.get_env(:pinchflat, :metadata_directory), "#{:rand.uniform(1_000_000)}")
+      Path.join(Application.get_env(:pinchflat, :metadata_directory), "#{System.unique_integer([:positive])}")
 
     json_gz_filepath = Path.join(metadata_dir, "metadata.json.gz")
     poster_filepath = Path.join(metadata_dir, "poster.jpg")

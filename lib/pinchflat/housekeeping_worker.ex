@@ -10,17 +10,21 @@ defmodule Pinchflat.HousekeepingWorker do
   require Logger
 
   alias Pinchflat.Utils.TempFiles
+  alias Pinchflat.Downloading.StagingCleaner
   alias Pinchflat.Media.FileSyncing
   alias Pinchflat.FastIndexing.FailedLookup
 
   @impl Oban.Worker
   def perform(%Oban.Job{}) do
     FailedLookup.forget_old()
-    removed = TempFiles.delete_older_than(hours: 24)
+
+    removed =
+      TempFiles.delete_older_than(hours: 24) + TempFiles.delete_unpacked_programs() + StagingCleaner.clean_leftovers()
+
     repaired = if FileSyncing.media_folder_available?(), do: FileSyncing.repair_all(), else: 0
 
     if removed + repaired > 0 do
-      Logger.info("Housekeeping: deleted #{removed} old temporary files, corrected #{repaired} video files")
+      Logger.info("Housekeeping: deleted #{removed} old temporary files and folders, corrected #{repaired} video files")
     end
 
     :ok

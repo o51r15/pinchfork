@@ -40,13 +40,25 @@ defmodule Pinchflat.HousekeepingTest do
       assert :ok = perform_job(HousekeepingWorker, %{})
 
       refute File.exists?(old)
-      refute File.exists?(old |> Path.dirname() |> Path.dirname())
+      refute File.exists?(Path.dirname(old))
       assert File.exists?(new)
       assert File.exists?(cache)
 
       TempFiles.delete_all()
       refute File.exists?(new)
       assert File.exists?(cache)
+    end
+
+    test "what a stopped yt-dlp had unpacked goes after two days", %{tmp_dir: tmp_dir} do
+      [old, new, other] = for name <- ~w(_MEI1old _MEI2new other), do: Path.join(tmp_dir, name)
+      for folder <- [old, new, other], do: FilesystemUtils.write_p!(Path.join(folder, "lib/python.so"), "")
+      for folder <- [old, other], do: File.touch!(folder, System.os_time(:second) - 3 * 86_400)
+
+      assert TempFiles.delete_unpacked_programs(directory: tmp_dir) == 1
+      assert Enum.map([old, new, other], &File.exists?/1) == [false, true, true]
+
+      assert TempFiles.delete_unpacked_programs(directory: tmp_dir, hours: 0) == 1
+      assert Enum.map([new, other], &File.exists?/1) == [false, true]
     end
 
     test "running yt-dlp leaves nothing behind", %{tmp_dir: tmp_dir} do

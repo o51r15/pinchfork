@@ -23,6 +23,9 @@ defmodule Pinchflat.Downloading.StagingCleaner do
 
   require Logger
 
+  import Ecto.Query, warn: false
+
+  alias Pinchflat.Repo
   alias Pinchflat.Media.MediaItem
   alias Pinchflat.Downloading.StagingPaths
 
@@ -31,6 +34,45 @@ defmodule Pinchflat.Downloading.StagingCleaner do
   """
   def enabled? do
     Pinchflat.Env.on?("LOCALTEMP")
+  end
+
+  @doc """
+  Removes the staging directories of downloads that were stopped halfway and never tried again:
+  everything that's a day old and belongs to a video that isn't being downloaded now.
+
+  Only touches directories named after a video we know, in case STAGING_PATH is a folder that's
+  used for other things too.
+
+  Returns the number of directories removed :: integer()
+  """
+  def clean_leftovers do
+    cutoff = System.os_time(:second) - 24 * 3600
+
+    with true <- enabled?(), {:ok, names} <- File.ls(StagingPaths.staging_base()) do
+      names
+      |> Enum.chunk_every(500)
+      |> Enum.flat_map(&not_downloading/1)
+      |> Enum.map(&StagingPaths.staging_dir_for/1)
+      |> Enum.count(&(older_than?(&1, cutoff) and match?({:ok, _}, File.rm_rf(&1))))
+    else
+      _ -> 0
+    end
+  end
+
+  # oban_jobs.state is a Postgres enum, so compare it as text
+  defp not_downloading(media_ids) do
+    downloading =
+      from(j in Oban.Job,
+        where: fragment("?::text", j.state) == "executing",
+        where: j.worker == "Pinchflat.Downloading.MediaDownloadWorker",
+        where: fragment("(?->>'id')::bigint", j.args) == parent_as(:media_item).id
+      )
+
+    Repo.all(from(m in MediaItem, as: :media_item, where: m.media_id in ^media_ids and not exists(downloading)))
+  end
+
+  defp older_than?(directory, cutoff) do
+    match?({:ok, %{type: :directory, mtime: mtime}} when mtime < cutoff, File.lstat(directory, time: :posix))
   end
 
   @doc """
