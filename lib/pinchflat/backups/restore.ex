@@ -33,6 +33,8 @@ defmodule Pinchflat.Backups.Restore do
 
   alias Pinchflat.Repo
   alias Pinchflat.Backups
+  alias Pinchflat.Platform
+  alias Pinchflat.Utils.Gzip
 
   @lock_resource :pinchfork_restore
   # How long cancelled jobs get to actually stop before the restore gives up
@@ -241,9 +243,9 @@ defmodule Pinchflat.Backups.Restore do
     dump = Path.join(tmp_dir, "01-dump.sql")
     File.write!(reset, "DROP SCHEMA public CASCADE;\nCREATE SCHEMA public;\n")
 
-    case System.cmd("sh", ["-c", ~S(gunzip -c "$1" > "$2"), "sh", path, dump], stderr_to_stdout: true) do
-      {_, 0} -> {:ok, [reset, dump]}
-      {output, _} -> {:error, "The backup couldn't be unpacked: #{String.trim(output)}"}
+    case Gzip.decompress(path, dump) do
+      :ok -> {:ok, [reset, dump]}
+      {:error, reason} -> {:error, "The backup couldn't be unpacked: #{reason}"}
     end
   end
 
@@ -302,7 +304,7 @@ defmodule Pinchflat.Backups.Restore do
 
   # The ERROR line and the context psql prints with it, without the "psql:/tmp/...:123:" prefix
   defp psql_error(output) do
-    lines = String.split(output, "\n", trim: true)
+    lines = String.split(output, ["\r\n", "\n"], trim: true)
 
     case Enum.drop_while(lines, &(not String.contains?(&1, "ERROR:"))) do
       [] ->
@@ -311,7 +313,7 @@ defmodule Pinchflat.Backups.Restore do
       [first | rest] ->
         detail = Enum.take_while(rest, &String.match?(&1, ~r/^(LINE|DETAIL|HINT|\s)/))
 
-        [String.replace(first, ~r/^psql:[^:]+:\d+:\s*/, "") | detail]
+        [String.replace(first, ~r/^psql:.+?:\d+:\s*/, "") | detail]
         |> Enum.join("\n")
         |> String.slice(0, 500)
     end
@@ -320,7 +322,7 @@ defmodule Pinchflat.Backups.Restore do
   defp run_psql(sql_paths, db) do
     # Query results (the dump's setval rows) go nowhere; errors still come back on stderr
     args =
-      ["-X", "-q", "-o", "/dev/null", "-v", "ON_ERROR_STOP=1", "--single-transaction"] ++
+      ["-X", "-q", "-o", Platform.null_device(), "-v", "ON_ERROR_STOP=1", "--single-transaction"] ++
         ["-h", db.host, "-p", to_string(db.port), "-U", db.user, "-d", db.db, "--no-password"] ++
         Enum.flat_map(sql_paths, &["-f", &1])
 

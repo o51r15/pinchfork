@@ -12,6 +12,7 @@ defmodule Pinchflat.Downloading.MediaDownloader do
   alias Pinchflat.Repo
   alias Pinchflat.Media
   alias Pinchflat.Sources
+  alias Pinchflat.Platform
   alias Pinchflat.Media.MediaItem
   alias Pinchflat.Utils.StringUtils
   alias Pinchflat.Metadata.NfoBuilder
@@ -137,6 +138,7 @@ defmodule Pinchflat.Downloading.MediaDownloader do
       anyway
       """)
 
+      parsed_json = Platform.normalize_paths(parsed_json)
       {:ok, updated_media_item} = update_media_item_from_parsed_json(media_with_preloads, parsed_json)
       {:recovered, updated_media_item, error_message}
     else

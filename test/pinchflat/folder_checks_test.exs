@@ -23,7 +23,8 @@ defmodule Pinchflat.FolderChecksTest do
   test "a folder that can't be written to says so in plain words" do
     media_directory = Application.get_env(:pinchflat, :media_directory)
     on_exit(fn -> Application.put_env(:pinchflat, :media_directory, media_directory) end)
-    Application.put_env(:pinchflat, :media_directory, "/proc/nope")
+    # A file, so there can't be a folder in it
+    Application.put_env(:pinchflat, :media_directory, Path.join(Path.absname("mix.exs"), "nope"))
 
     downloads = check([], :downloads)
     assert downloads.state == :bad

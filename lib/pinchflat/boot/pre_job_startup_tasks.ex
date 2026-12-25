@@ -104,7 +104,7 @@ defmodule Pinchflat.Boot.PreJobStartupTasks do
 
   defp create_blank_user_script_file do
     base_dir = Application.get_env(:pinchflat, :extras_directory)
-    filepath = Path.join([base_dir, "user-scripts", "lifecycle"])
+    filepath = Path.join([base_dir, "user-scripts", UserScriptRunner.default_script_name()])
 
     if !File.exists?(filepath) do
       Logger.info("Creating blank file and making it executable: #{filepath}")

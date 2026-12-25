@@ -8,6 +8,12 @@ defmodule Pinchflat.Env do
   app with one plain sentence instead of a stack trace.
   """
 
+  alias Pinchflat.Platform
+
+  # On Windows, Erlang crashes on an environment variable with an emoji in it, like the path of a
+  # folder. pinchfork-host.exe wraps those up before it starts us (see windows/host/env.go).
+  @encoded "pinchfork-base64:"
+
   @off ~w(false 0 no off)
   @log_levels Enum.map(~w(debug info notice warning error)a, &to_string/1)
 
@@ -26,9 +32,18 @@ defmodule Pinchflat.Env do
   def get(name, default \\ nil) do
     case String.trim(System.get_env(name) || "") do
       "" -> default
+      @encoded <> value -> Base.decode64!(value)
       value -> value
     end
   end
+
+  @doc """
+  The path in a variable, or the default. With forward slashes, also when it's written the
+  Windows way.
+
+  Returns binary() | nil
+  """
+  def path(name, default \\ nil), do: name |> get(default) |> Platform.normalize_path()
 
   @doc """
   Whether an on/off variable is on. Anything counts as on, except blank, false, 0, no and off.

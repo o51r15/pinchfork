@@ -25,19 +25,19 @@ defmodule Pinchflat.Downloading.StagingPaths do
   args for the active states, so a normal/forced/quality-upgrade download for one id can't
   overlap with another for the same id.)
 
-  The hardcoded base mirrors the container path bind-mounted to a local host disk in the
-  compose file (`/downloads-staging`).
+  The default base is the container path that's connected to a local disk of the host in the
+  compose file (`/downloads-staging`). STAGING_PATH changes it, for outside the container.
   """
 
   alias Pinchflat.Media.MediaItem
 
-  @staging_base "/downloads-staging"
+  @default_staging_base "/downloads-staging"
 
   @doc """
   Returns the base staging directory (the local-disk mount point). All per-item staging
   directories live directly beneath this.
   """
-  def staging_base, do: @staging_base
+  def staging_base, do: Application.get_env(:pinchflat, :staging_directory, @default_staging_base)
 
   @doc """
   Returns the per-item staging directory for a media item:
@@ -50,7 +50,7 @@ defmodule Pinchflat.Downloading.StagingPaths do
   case so a malformed id can never turn a later `rm_rf` into something destructive.
   """
   def staging_dir_for(%MediaItem{media_id: media_id}) do
-    Path.join(@staging_base, sanitize(media_id))
+    Path.join(staging_base(), sanitize(media_id))
   end
 
   defp sanitize(nil), do: "_unknown"

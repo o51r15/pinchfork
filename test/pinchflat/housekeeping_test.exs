@@ -66,7 +66,7 @@ defmodule Pinchflat.HousekeepingTest do
 
         System.put_env(
           "DATABASE_URL",
-          "ecto://#{config[:username]}:#{config[:password]}@#{config[:hostname]}/#{config[:database]}"
+          "ecto://#{config[:username]}:#{config[:password]}@#{config[:hostname]}:#{config[:port] || 5432}/#{config[:database]}"
         )
 
         on_exit(fn ->

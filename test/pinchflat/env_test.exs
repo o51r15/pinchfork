@@ -55,6 +55,11 @@ defmodule Pinchflat.EnvTest do
     assert_raise Env.Error, ~r/has to be info or debug/, &Env.log_level/0
   end
 
+  test "unwraps what pinchfork-host.exe wrapped for Erlang" do
+    set("MEDIA_PATH", "pinchfork-base64:" <> Base.encode64("C:/Videos 🎬"))
+    assert Env.path("MEDIA_PATH") == "C:/Videos 🎬"
+  end
+
   describe "the database" do
     test "works with any password, in either form" do
       for password <- ["p@ss", "my#pass1", "a/b1", "50%off", "cash$money", "a:b?c&d=e", "with space", "é漢"] do
@@ -102,6 +107,12 @@ defmodule Pinchflat.EnvTest do
       assert byte_size(secret) >= 64
       assert Env.secret_key_base(tmp_dir) == secret
       assert Env.secret_key_base(Path.join(tmp_dir, "another")) != secret
+    end
+
+    @tag :linux
+    test "only the user it runs as can read it", %{tmp_dir: tmp_dir} do
+      Env.secret_key_base(tmp_dir)
+
       assert Bitwise.band(File.stat!(Path.join(tmp_dir, "secret_key")).mode, 0o777) == 0o600
     end
 

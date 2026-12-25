@@ -15,7 +15,11 @@ Application.put_env(:pinchflat, :user_script_runner, UserScriptRunnerMock)
 
 # Page snapshots for visual review are opt-in: `mix test --only snapshot`
 # The first render on a busy build machine can take longer than the default 100 ms
-ExUnit.start(exclude: [:snapshot], assert_receive_timeout: 1_000)
+#
+# Tests tagged `:linux` are about things Windows doesn't have (file modes, containers, shell
+# scripts), and the other way around.
+other_system = if match?({:win32, _}, :os.type()), do: :linux, else: :windows
+ExUnit.start(exclude: [:snapshot, other_system], assert_receive_timeout: 1_000)
 Ecto.Adapters.SQL.Sandbox.mode(Pinchflat.Repo, :manual)
 Faker.start()
 

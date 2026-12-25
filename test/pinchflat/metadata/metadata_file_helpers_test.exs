@@ -79,7 +79,8 @@ defmodule Pinchflat.Metadata.MetadataFileHelpersTest do
                  :skip_download,
                  :write_thumbnail,
                  convert_thumbnail: "jpg",
-                 output: "/tmp/test/metadata/media_items/#{media_item.id}/thumbnail.%(ext)s"
+                 output:
+                   "#{Application.get_env(:pinchflat, :metadata_directory)}/media_items/#{media_item.id}/thumbnail.%(ext)s"
                ]
 
         {:ok, ""}

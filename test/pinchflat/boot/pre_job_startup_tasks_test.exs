@@ -5,6 +5,7 @@ defmodule Pinchflat.Boot.PreJobStartupTasksTest do
 
   alias Pinchflat.Settings
   alias Pinchflat.Boot.PreJobStartupTasks
+  alias Pinchflat.Lifecycle.UserScripts.CommandRunner
 
   setup do
     stub(YtDlpRunnerMock, :version, fn -> {:ok, "1"} end)
@@ -78,7 +79,7 @@ defmodule Pinchflat.Boot.PreJobStartupTasksTest do
   describe "create_blank_user_script_file" do
     test "creates a blank script file" do
       base_dir = Application.get_env(:pinchflat, :extras_directory)
-      filepath = Path.join([base_dir, "user-scripts", "lifecycle"])
+      filepath = Path.join([base_dir, "user-scripts", CommandRunner.default_script_name()])
       File.rm(filepath)
 
       refute File.exists?(filepath)
@@ -88,6 +89,7 @@ defmodule Pinchflat.Boot.PreJobStartupTasksTest do
       assert File.exists?(filepath)
     end
 
+    @tag :linux
     test "gives it 755 permissions" do
       base_dir = Application.get_env(:pinchflat, :extras_directory)
       filepath = Path.join([base_dir, "user-scripts", "lifecycle"])

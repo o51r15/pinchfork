@@ -369,11 +369,21 @@ defmodule Pinchflat.Downloading.DownloadOptionBuilder do
   defp relativize_output_option(other, _base), do: other
 
   defp relativize_output_value(value, base) do
+    # Plain output, e.g. "/base/Chan/x.ext". Asked first, because on Windows the base itself has
+    # a colon in it ("C:/base").
+    if String.starts_with?(value, base) do
+      strip_base(value, base)
+    else
+      relativize_typed_output_value(value, base)
+    end
+  end
+
+  defp relativize_typed_output_value(value, base) do
     case String.split(value, ":", parts: 2) do
       # Typed output, e.g. "thumbnail:/base/..." — strip base from the path portion only,
       # preserving the "<type>:" prefix. yt-dlp output types are bare words (no "/"), so a
       # colon that appears inside a path/filename (e.g. "/base/Channel: News/x.ext") won't be
-      # mistaken for a type prefix. Also guards against Windows-style "C:\..." for the same reason.
+      # mistaken for a type prefix.
       [type, path] when path != "" and type != "" ->
         if not String.contains?(type, "/") and String.starts_with?(path, base) do
           "#{type}:#{strip_base(path, base)}"
@@ -381,13 +391,8 @@ defmodule Pinchflat.Downloading.DownloadOptionBuilder do
           value
         end
 
-      # Plain output, e.g. "/base/Chan/x.ext"
       _ ->
-        if String.starts_with?(value, base) do
-          strip_base(value, base)
-        else
-          value
-        end
+        value
     end
   end
 

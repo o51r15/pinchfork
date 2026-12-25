@@ -4,6 +4,7 @@ defmodule Pinchflat.Utils.OutsideContainerTest do
   alias Pinchflat.Utils.FilesystemUtils
 
   @moduletag :tmp_dir
+  @moduletag :linux
 
   @mountinfo """
   1 0 0:50 / / rw,relatime - overlay overlay rw

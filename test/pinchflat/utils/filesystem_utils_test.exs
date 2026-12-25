@@ -52,12 +52,16 @@ defmodule Pinchflat.Utils.FilesystemUtilsTest do
 
     test "returns true if different filepaths point to the same file", %{filepath: filepath} do
       short_path = Path.expand(filepath)
-      long_path = Path.join(["/tmp", "..", filepath])
+
+      long_path =
+        Path.join([Path.dirname(filepath), "..", Path.basename(Path.dirname(filepath)), Path.basename(filepath)])
 
       assert short_path != long_path
       assert FilesystemUtils.filepaths_reference_same_file?(short_path, long_path)
     end
 
+    # Windows only lets administrators make symlinks
+    @tag :linux
     test "returns true if the files are symlinked", %{filepath: filepath} do
       tmpfile_directory = Application.get_env(:pinchflat, :tmpfile_directory)
       other_filepath = Path.join([tmpfile_directory, "symlink.json"])

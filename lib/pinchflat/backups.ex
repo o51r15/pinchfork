@@ -14,6 +14,8 @@ defmodule Pinchflat.Backups do
   require Logger
 
   alias Pinchflat.Env
+  alias Pinchflat.Platform
+  alias Pinchflat.Utils.Gzip
 
   @max_backups 10
   @prefixes %{
@@ -162,8 +164,8 @@ defmodule Pinchflat.Backups do
     timestamp = DateTime.utc_now() |> Calendar.strftime("%Y-%m-%dT%H-%M-%S")
     sql_filename = "#{@prefixes[kind]}#{timestamp}.sql"
     gz_filename = "#{sql_filename}.gz"
-    sql_path = Path.join(backup_dir(), sql_filename)
-    _gz_path = Path.join(backup_dir(), gz_filename)
+    sql_path = Path.join(dump_dir(), sql_filename)
+    gz_path = Path.join(backup_dir(), gz_filename)
 
     dump_args = [
       "-h",
@@ -184,17 +186,18 @@ defmodule Pinchflat.Backups do
            stderr_to_stdout: true
          ) do
       {_output, 0} ->
-        # Compress the dump
-        case System.cmd("gzip", [sql_path], stderr_to_stdout: true) do
-          {_out, 0} ->
+        result = Gzip.compress(sql_path, gz_path)
+        File.rm(sql_path)
+
+        case result do
+          :ok ->
             Logger.info("Backup created: #{gz_filename}")
             {:ok, gz_filename}
 
-          {output, exit_code} ->
-            # Clean up uncompressed file on gzip failure
-            File.rm(sql_path)
-            Logger.error("gzip failed (exit #{exit_code}): #{output}")
-            {:error, "Compression failed: #{output}"}
+          {:error, reason} ->
+            File.rm(gz_path)
+            Logger.error("Compressing the backup failed: #{reason}")
+            {:error, "Compression failed: #{reason}"}
         end
 
       {output, exit_code} ->
@@ -203,6 +206,10 @@ defmodule Pinchflat.Backups do
         {:error, "pg_dump failed (exit #{exit_code}): #{String.slice(output, 0, 500)}"}
     end
   end
+
+  # On Windows, PostgreSQL's programs only understand paths in the PC's own alphabet, and the
+  # backups folder can have any name. The temporary folder is ours, with a plain name.
+  defp dump_dir, do: if(Platform.windows?(), do: System.tmp_dir!(), else: backup_dir())
 
   defp enforce_retention(kind) do
     list_backups()

@@ -1,5 +1,8 @@
 import Config
 
+# Like Env.path/2 does, which isn't compiled yet when this is read
+tmp_dir = if match?({:win32, _}, :os.type()), do: String.replace(System.tmp_dir!(), "\\", "/"), else: System.tmp_dir!()
+
 # On Windows these are all copies of the program in windows/mocks
 mock_extension = if match?({:win32, _}, :os.type()), do: ".exe", else: ".sh"
 yt_dlp_mock = Path.join([File.cwd!(), "test/support/scripts/yt-dlp-mocks", "repeater" <> mock_extension])
@@ -8,9 +11,9 @@ config :pinchflat,
   # Specifying backend data here makes mocking and local testing SUPER easy
   yt_dlp_executable: yt_dlp_mock,
   apprise_executable: yt_dlp_mock,
-  media_directory: Path.join([System.tmp_dir!(), "test", "media"]),
-  metadata_directory: Path.join([System.tmp_dir!(), "test", "metadata"]),
-  tmpfile_directory: Path.join([System.tmp_dir!(), "test", "tmpfiles"]),
+  media_directory: Path.join([tmp_dir, "test", "media"]),
+  metadata_directory: Path.join([tmp_dir, "test", "metadata"]),
+  tmpfile_directory: Path.join([tmp_dir, "test", "tmpfiles"]),
   file_watcher_poll_interval: 50
 
 config :pinchflat, Oban, testing: :manual

@@ -5,6 +5,7 @@ defmodule Pinchflat.YtDlp.CommandRunner do
 
   require Logger
 
+  alias Pinchflat.Platform
   alias Pinchflat.Settings
   alias Pinchflat.Utils.CliUtils
   alias Pinchflat.Utils.NumberUtils
@@ -19,7 +20,7 @@ defmodule Pinchflat.YtDlp.CommandRunner do
   # /config mount so a fresh install always has it. The flag is only passed to yt-dlp
   # when this directory actually exists and contains a plugin (see plugin_dir_options/0),
   # so the app fails OPEN: a missing/empty plugin dir never breaks yt-dlp invocations.
-  @plugin_dir "/etc/yt-dlp/plugins"
+  @default_plugin_dir "/etc/yt-dlp/plugins"
 
   @doc """
   Runs a yt-dlp command and returns the string output. Saves the output to
@@ -166,19 +167,20 @@ defmodule Pinchflat.YtDlp.CommandRunner do
       :windows_filenames,
       :quiet,
       cache_dir: Path.join(Application.get_env(:pinchflat, :tmpfile_directory), "yt-dlp-cache")
-    ] ++ encoding_options(:os.type()) ++ plugin_dir_options()
+    ] ++ encoding_options() ++ plugin_dir_options()
   end
 
   # On Windows yt-dlp writes its messages in the PC's old code page, where a title in Japanese
   # turns into bytes that aren't text to us, and that the database refuses.
-  defp encoding_options({:win32, _}), do: [encoding: "utf-8"]
-  defp encoding_options(_), do: []
+  defp encoding_options do
+    if Platform.windows?(), do: [encoding: "utf-8"], else: []
+  end
 
   defp progress_options(addl_opts) do
     if Keyword.has_key?(addl_opts, :on_progress), do: ProgressOutput.options(), else: []
   end
 
-  # Adds `--plugin-dirs <@plugin_dir>` ONLY when the directory exists and is non-empty.
+  # Adds `--plugin-dirs <plugin_dir()>` ONLY when the directory exists and is non-empty.
   #
   # Background: the bgutil POT provider plugin is kept as a zip, which yt-dlp loads directly:
   #   /etc/yt-dlp/plugins/bgutil-ytdlp-pot-provider.zip
@@ -194,14 +196,16 @@ defmodule Pinchflat.YtDlp.CommandRunner do
   # plugin is picked up automatically once present.
   defp plugin_dir_options do
     if plugin_dir_present?() do
-      [plugin_dirs: @plugin_dir]
+      [plugin_dirs: plugin_dir()]
     else
       []
     end
   end
 
+  defp plugin_dir, do: Application.get_env(:pinchflat, :yt_dlp_plugin_directory, @default_plugin_dir)
+
   defp plugin_dir_present? do
-    case File.ls(@plugin_dir) do
+    case File.ls(plugin_dir()) do
       {:ok, [_ | _]} -> true
       _ -> false
     end

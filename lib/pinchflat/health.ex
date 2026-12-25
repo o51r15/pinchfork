@@ -5,30 +5,41 @@ defmodule Pinchflat.Health do
   """
 
   alias Pinchflat.Backups
+  alias Pinchflat.Platform
   alias Pinchflat.YtDlp.PoTokenServer
   alias Pinchflat.Utils.FilesystemUtils
 
   @doc """
-  Free space where downloads go, from `df`. nil when it can't be read.
+  Free space where downloads go. nil when it can't be read.
 
   Returns %{path, total, used, free, used_pct} | nil
   """
   def disk_usage(nil), do: nil
 
   def disk_usage(path) do
-    with {output, 0} <- System.cmd("df", ["-Pk", path], stderr_to_stdout: true),
-         [_header, line | _] <- String.split(output, "\n", trim: true),
-         [_fs, total_kb, used_kb, free_kb | _] <- String.split(line),
-         {total, ""} <- Integer.parse(total_kb),
-         {used, ""} <- Integer.parse(used_kb),
-         {free, ""} <- Integer.parse(free_kb),
-         true <- total > 0 do
-      %{path: path, total: total * 1024, used: used * 1024, free: free * 1024, used_pct: round(used * 100 / total)}
-    else
-      _ -> nil
+    case if(Platform.windows?(), do: windows_disk_space(path), else: df(path)) do
+      [total, used, free] when total > 0 ->
+        %{path: path, total: total, used: used, free: free, used_pct: round(used * 100 / total)}
+
+      _ ->
+        nil
     end
   rescue
     _ -> nil
+  end
+
+  defp df(path) do
+    with {output, 0} <- System.cmd("df", ["-Pk", path], stderr_to_stdout: true),
+         [_header, line | _] <- String.split(output, "\n", trim: true),
+         [_fs, total, used, free | _] <- String.split(line) do
+      Enum.map([total, used, free], &(String.to_integer(&1) * 1024))
+    end
+  end
+
+  defp windows_disk_space(path) do
+    with {output, 0} <- Platform.host_cmd(["disk", path], stderr_to_stdout: true) do
+      output |> String.split() |> Enum.map(&String.to_integer/1)
+    end
   end
 
   @doc """

@@ -8,6 +8,7 @@ defmodule Pinchflat.YtDlp.PoTokenServer do
   """
 
   alias Pinchflat.Env
+  alias Pinchflat.Platform
 
   @default_url "http://bgutil-provider:4416"
   @curl_unknown_host 6
@@ -29,7 +30,7 @@ defmodule Pinchflat.YtDlp.PoTokenServer do
   Returns :up | :down | :not_set_up
   """
   def status do
-    case run_curl(["-s", "-o", "/dev/null", "-w", "%{http_code}", "--max-time", "3", url()]) do
+    case run_curl(["-s", "-o", Platform.null_device(), "-w", "%{http_code}", "--max-time", "3", url()]) do
       {code, 0} when code != "" -> :up
       {_, @curl_unknown_host} -> if Env.get("POT_PROVIDER_URL"), do: :down, else: :not_set_up
       _ -> :down

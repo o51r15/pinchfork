@@ -30,6 +30,7 @@ defmodule Pinchflat.YtDlp.Media do
   ]
 
   alias __MODULE__
+  alias Pinchflat.Platform
   alias Pinchflat.Utils.FunctionUtils
   alias Pinchflat.Metadata.MetadataFileHelpers
 
@@ -44,7 +45,7 @@ defmodule Pinchflat.YtDlp.Media do
 
     with {:ok, output} <- backend_runner().run(url, :download, all_command_opts, "after_move:%()j", addl_opts),
          {:ok, parsed_json} <- Phoenix.json_library().decode(output) do
-      {:ok, parsed_json}
+      {:ok, Platform.normalize_paths(parsed_json)}
     else
       err -> err
     end
@@ -136,7 +137,7 @@ defmodule Pinchflat.YtDlp.Media do
       short_form_content: response["original_url"] && short_form_content?(response),
       uploaded_at: response["upload_date"] && parse_uploaded_at(response),
       playlist_index: response["playlist_index"] || 0,
-      predicted_media_filepath: response["filename"],
+      predicted_media_filepath: Platform.normalize_path(response["filename"]),
       availability: response["availability"]
     }
   end

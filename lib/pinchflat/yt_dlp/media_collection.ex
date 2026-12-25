@@ -6,6 +6,7 @@ defmodule Pinchflat.YtDlp.MediaCollection do
 
   require Logger
 
+  alias Pinchflat.Platform
   alias Pinchflat.Utils.FilesystemUtils
   alias Pinchflat.YtDlp.Media, as: YtDlpMedia
 
@@ -201,7 +202,7 @@ defmodule Pinchflat.YtDlp.MediaCollection do
       # It's not a name, it's a path dammit!
       # This actually isn't used for the inital response - it's
       # used later to update a source's metadata
-      filepath: response["filename"]
+      filepath: Platform.normalize_path(response["filename"])
     }
   end
 

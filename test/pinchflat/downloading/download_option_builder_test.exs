@@ -21,7 +21,7 @@ defmodule Pinchflat.Downloading.DownloadOptionBuilderTest do
     test "it generates an expanded output path based on the given template", %{media_item: media_item} do
       assert {:ok, res} = DownloadOptionBuilder.build(media_item)
 
-      assert {:output, "/tmp/test/media/%(title)S.%(ext)s"} in res
+      assert {:output, "#{media_directory()}/%(title)S.%(ext)s"} in res
     end
 
     test "it respects custom output path options", %{media_item: media_item} do
@@ -30,7 +30,7 @@ defmodule Pinchflat.Downloading.DownloadOptionBuilderTest do
 
       assert {:ok, res} = DownloadOptionBuilder.build(media_item)
 
-      assert {:output, "/tmp/test/media/#{media_item.source.custom_name}.%(ext)s"} in res
+      assert {:output, "#{media_directory()}/#{media_item.source.custom_name}.%(ext)s"} in res
     end
 
     test "respects custom media_item-related output path options", %{media_item: media_item} do
@@ -39,7 +39,7 @@ defmodule Pinchflat.Downloading.DownloadOptionBuilderTest do
 
       assert {:ok, res} = DownloadOptionBuilder.build(media_item)
 
-      assert {:output, "/tmp/test/media/99.%(ext)s"} in res
+      assert {:output, "#{media_directory()}/99.%(ext)s"} in res
     end
 
     test "uses source's output override if present", %{media_item: media_item} do
@@ -53,7 +53,7 @@ defmodule Pinchflat.Downloading.DownloadOptionBuilderTest do
 
       assert {:ok, res} = DownloadOptionBuilder.build(media_item)
 
-      assert {:output, "/tmp/test/media/override.%(ext)s"} in res
+      assert {:output, "#{media_directory()}/override.%(ext)s"} in res
     end
   end
 
@@ -171,7 +171,7 @@ defmodule Pinchflat.Downloading.DownloadOptionBuilderTest do
 
       assert {:ok, res} = DownloadOptionBuilder.build(media_item)
 
-      assert {:output, "thumbnail:/tmp/test/media/%(title)S-thumb.%(ext)s"} in res
+      assert {:output, "thumbnail:#{media_directory()}/%(title)S-thumb.%(ext)s"} in res
     end
 
     test "appends -thumb to source's output path override, if present", %{media_item: media_item} do
@@ -185,7 +185,7 @@ defmodule Pinchflat.Downloading.DownloadOptionBuilderTest do
 
       assert {:ok, res} = DownloadOptionBuilder.build(media_item)
 
-      assert {:output, "thumbnail:/tmp/test/media/override-thumb.%(ext)s"} in res
+      assert {:output, "thumbnail:#{media_directory()}/override-thumb.%(ext)s"} in res
     end
 
     test "converts thumbnail to jpg when download_thumbnail is true", %{media_item: media_item} do
@@ -421,13 +421,13 @@ defmodule Pinchflat.Downloading.DownloadOptionBuilderTest do
     test "builds an output path for a media item", %{media_item: media_item} do
       path = DownloadOptionBuilder.build_output_path_for(media_item)
 
-      assert path == "/tmp/test/media/%(title)S.%(ext)s"
+      assert path == "#{media_directory()}/%(title)S.%(ext)s"
     end
 
     test "builds an output path for a source", %{media_item: media_item} do
       path = DownloadOptionBuilder.build_output_path_for(media_item.source)
 
-      assert path == "/tmp/test/media/%(title)S.%(ext)s"
+      assert path == "#{media_directory()}/%(title)S.%(ext)s"
     end
 
     test "uses source's output override if present", %{media_item: media_item} do
@@ -436,7 +436,7 @@ defmodule Pinchflat.Downloading.DownloadOptionBuilderTest do
 
       path = DownloadOptionBuilder.build_output_path_for(source)
 
-      assert path == "/tmp/test/media/override.%(ext)s"
+      assert path == "#{media_directory()}/override.%(ext)s"
     end
   end
 
@@ -477,7 +477,7 @@ defmodule Pinchflat.Downloading.DownloadOptionBuilderTest do
 
       assert {:ok, res} = DownloadOptionBuilder.build(media_item)
 
-      assert {:paths, "home:/tmp/test/media"} in res
+      assert {:paths, "home:#{media_directory()}"} in res
       # Temp path is per-item, keyed on the media_id, so orphan cleanup is a collision-proof
       # directory wipe.
       assert {:paths, "temp:/downloads-staging/#{media_item.media_id}"} in res
@@ -492,7 +492,7 @@ defmodule Pinchflat.Downloading.DownloadOptionBuilderTest do
       # Default template is "{{ title }}.%(ext)s" → absolute "/tmp/test/media/%(title)S.%(ext)s"
       # becomes relative "%(title)S.%(ext)s" so yt-dlp's --paths take effect.
       assert {:output, "%(title)S.%(ext)s"} in res
-      refute {:output, "/tmp/test/media/%(title)S.%(ext)s"} in res
+      refute {:output, "#{media_directory()}/%(title)S.%(ext)s"} in res
     end
 
     test "rewrites the typed thumbnail output to relative, preserving the type prefix", %{media_item: media_item} do
@@ -502,7 +502,7 @@ defmodule Pinchflat.Downloading.DownloadOptionBuilderTest do
       assert {:ok, res} = DownloadOptionBuilder.build(media_item)
 
       assert {:output, "thumbnail:%(title)S-thumb.%(ext)s"} in res
-      refute {:output, "thumbnail:/tmp/test/media/%(title)S-thumb.%(ext)s"} in res
+      refute {:output, "thumbnail:#{media_directory()}/%(title)S-thumb.%(ext)s"} in res
     end
 
     test "leaves options completely unchanged when LOCALTEMP is unset", %{media_item: media_item} do
@@ -512,7 +512,7 @@ defmodule Pinchflat.Downloading.DownloadOptionBuilderTest do
 
       refute Keyword.has_key?(res, :paths)
       # Output stays absolute (the external-caller contract is unaffected).
-      assert {:output, "/tmp/test/media/%(title)S.%(ext)s"} in res
+      assert {:output, "#{media_directory()}/%(title)S.%(ext)s"} in res
     end
 
     test "leaves options unchanged when LOCALTEMP is any other value", %{media_item: media_item} do
@@ -521,7 +521,7 @@ defmodule Pinchflat.Downloading.DownloadOptionBuilderTest do
       assert {:ok, res} = DownloadOptionBuilder.build(media_item)
 
       refute Keyword.has_key?(res, :paths)
-      assert {:output, "/tmp/test/media/%(title)S.%(ext)s"} in res
+      assert {:output, "#{media_directory()}/%(title)S.%(ext)s"} in res
     end
   end
 

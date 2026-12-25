@@ -44,6 +44,7 @@ scratchpad.md
 
 # Built from windows/ by tooling/windows/build.ps1
 /priv/pinchfork-host.exe
+/priv/windows/
 /test/support/scripts/yt-dlp-mocks/*.exe
 
 # Database files

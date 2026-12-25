@@ -5,6 +5,7 @@ defmodule Pinchflat.Utils.CliUtils do
 
   require Logger
 
+  alias Pinchflat.Platform
   alias Pinchflat.Utils.StringUtils
 
   @doc """
@@ -31,13 +32,12 @@ defmodule Pinchflat.Utils.CliUtils do
   def wrap_cmd(nil, _args, _passthrough_opts, _opts), do: {"The program isn't installed", 127}
 
   def wrap_cmd(command, args, passthrough_opts, opts) do
-    {wrapper_command, actual_command} = wrapper(:os.type(), [command] ++ args)
     command_opts = set_command_opts() ++ passthrough_opts
     logging_arg_override = Keyword.get(opts, :logging_arg_override, Enum.join(args, " "))
 
     Logger.info("[command_wrapper]: #{command} called with: #{logging_arg_override}")
 
-    {output, status} = System.cmd(wrapper_command, actual_command, command_opts)
+    {output, status} = run_wrapped([command] ++ args, command_opts)
     logged_output = hide(output, Keyword.get(opts, :hide_in_log, []))
     log_cmd_result(command, logging_arg_override, status, logged_output, Keyword.get(opts, :failure_log_level, :error))
 
@@ -85,15 +85,13 @@ defmodule Pinchflat.Utils.CliUtils do
     acc ++ [arg]
   end
 
-  # On Windows, Erlang loses empty arguments and emoji, and changes backslashes in front of
-  # quotes. As one piece of base64 they arrive as they are.
-  defp wrapper({:win32, _}, command) do
-    encoded = command |> Enum.join("\0") |> Base.encode64()
-
-    {Path.join(:code.priv_dir(:pinchflat), "pinchfork-host.exe"), ["run-encoded", encoded]}
+  defp run_wrapped(command, opts) do
+    if Platform.windows?() do
+      Platform.host_cmd(["run"] ++ command, opts)
+    else
+      System.cmd(Path.join(:code.priv_dir(:pinchflat), "cmd_wrapper.sh"), command, opts)
+    end
   end
-
-  defp wrapper(_, command), do: {Path.join(:code.priv_dir(:pinchflat), "cmd_wrapper.sh"), command}
 
   defp hide(output, texts) do
     Enum.reduce(texts, output, &String.replace(&2, &1, "(hidden)"))

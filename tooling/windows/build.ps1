@@ -1,5 +1,5 @@
 # Builds pinchfork-host.exe into priv, where the app looks for it, and the programs that stand
-# in for yt-dlp and Apprise in the tests. Needs Go.
+# in for yt-dlp and Apprise in the tests. Needs Go, and Erlang and Elixir for the patched file module.
 
 $ErrorActionPreference = 'Stop'
 $root = Resolve-Path "$PSScriptRoot\..\.."
@@ -22,6 +22,9 @@ try {
 } finally {
   Pop-Location
 }
+
+elixir "$PSScriptRoot\patch_file_module.exs" "$root\priv\windows\file.beam"
+if ($LASTEXITCODE) { throw "Erlang's file module couldn't be patched" }
 
 # One program that goes by its own name, so every .sh script gets a copy named after it
 Get-ChildItem "$mocks\*.sh" | Where-Object BaseName -ne 'repeater' | ForEach-Object {

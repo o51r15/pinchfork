@@ -50,6 +50,7 @@ defmodule Pinchflat.TestingHelperMethods do
     json_filepath
     |> File.read!()
     |> String.replace("/app/test/", Path.absname("test") <> "/")
+    |> String.replace(~s("/tmp/), ~s("#{tmp_dir()}/))
   end
 
   def render_parsed_metadata(metadata_name) do
@@ -67,6 +68,11 @@ defmodule Pinchflat.TestingHelperMethods do
 
     Path.absname("test/support/scripts/yt-dlp-mocks/" <> name <> extension)
   end
+
+  # With forward slashes, like every path in the app
+  def tmp_dir, do: Pinchflat.Platform.normalize_path(System.tmp_dir!())
+
+  def media_directory, do: Application.get_env(:pinchflat, :media_directory)
 
   def create_platform_directories do
     File.mkdir_p!(Application.get_env(:pinchflat, :media_directory))

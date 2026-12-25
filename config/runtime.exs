@@ -2,6 +2,8 @@ import Config
 
 alias Pinchflat.Env
 
+Pinchflat.Platform.load_file_module()
+
 # config/runtime.exs is executed for all environments, including
 # during releases. It is executed after compilation and before the
 # system starts, so it is typically used to load production configuration
@@ -77,14 +79,17 @@ config :pinchflat, Oban,
 
 if config_env() == :prod do
   # Various paths. These ones shouldn't be tweaked if running in Docker
-  media_path = Env.get("MEDIA_PATH", "/downloads")
-  config_path = Env.get("CONFIG_PATH", "/config")
-  log_path = Env.get("LOG_PATH", Path.join([config_path, "logs", "pinchflat.log"]))
-  metadata_path = Env.get("METADATA_PATH", Path.join([config_path, "metadata"]))
-  extras_path = Env.get("EXTRAS_PATH", Path.join([config_path, "extras"]))
-  tmpfile_path = Env.get("TMPFILE_PATH", Path.join([System.tmp_dir!(), "pinchflat", "data"]))
+  media_path = Env.path("MEDIA_PATH", "/downloads")
+  config_path = Env.path("CONFIG_PATH", "/config")
+  log_path = Env.path("LOG_PATH", Path.join([config_path, "logs", "pinchflat.log"]))
+  metadata_path = Env.path("METADATA_PATH", Path.join([config_path, "metadata"]))
+  extras_path = Env.path("EXTRAS_PATH", Path.join([config_path, "extras"]))
+  tmpfile_path = Env.path("TMPFILE_PATH", Path.join([System.tmp_dir!(), "pinchflat", "data"]))
+  backup_path = Env.path("BACKUP_PATH", "/backups")
+  staging_path = Env.path("STAGING_PATH", "/downloads-staging")
+  yt_dlp_plugin_path = Env.path("YT_DLP_PLUGIN_PATH", "/etc/yt-dlp/plugins")
   # This one can be changed if you want
-  tz_data_path = Env.get("TZ_DATA_PATH", Path.join([extras_path, "elixir_tz_data"]))
+  tz_data_path = Env.path("TZ_DATA_PATH", Path.join([extras_path, "elixir_tz_data"]))
   # For running PF as a podcast host on self-hosted environments
   expose_feed_endpoints = Env.on?("EXPOSE_FEED_ENDPOINTS")
   # For running PF in a subdirectory via a reverse proxy
@@ -101,6 +106,9 @@ if config_env() == :prod do
     metadata_directory: metadata_path,
     extras_directory: extras_path,
     tmpfile_directory: tmpfile_path,
+    backup_directory: backup_path,
+    staging_directory: staging_path,
+    yt_dlp_plugin_directory: yt_dlp_plugin_path,
     expose_feed_endpoints: expose_feed_endpoints,
     # This is configured in application.ex
     timezone: "UTC",

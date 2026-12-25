@@ -32,11 +32,19 @@ defmodule Pinchflat.Utils.FilesystemUtils do
     {:ok, stat_1} = File.stat(filepath_1)
     {:ok, stat_2} = File.stat(filepath_2)
 
-    identifier_1 = "#{stat_1.major_device}:#{stat_1.minor_device}:#{stat_1.inode}"
-    identifier_2 = "#{stat_2.major_device}:#{stat_2.minor_device}:#{stat_2.inode}"
+    # On Windows, Erlang says 0 for every file
+    if stat_1.inode == 0 and stat_2.inode == 0 do
+      comparable_path(filepath_1) == comparable_path(filepath_2)
+    else
+      identifier_1 = "#{stat_1.major_device}:#{stat_1.minor_device}:#{stat_1.inode}"
+      identifier_2 = "#{stat_2.major_device}:#{stat_2.minor_device}:#{stat_2.inode}"
 
-    identifier_1 == identifier_2
+      identifier_1 == identifier_2
+    end
   end
+
+  # Windows doesn't tell capitals from small letters in file names
+  defp comparable_path(filepath), do: filepath |> Path.expand() |> String.downcase()
 
   @doc """
   Whether a folder lives outside the container: it, or a folder above it, is a mount from the
@@ -56,7 +64,7 @@ defmodule Pinchflat.Utils.FilesystemUtils do
       directory
       |> Path.expand()
       |> Stream.iterate(&Path.dirname/1)
-      |> Enum.take_while(&(&1 != "/"))
+      |> Enum.take_while(&(&1 != Path.dirname(&1)))
       |> Enum.any?(&(&1 in mount_points))
     else
       _ -> nil

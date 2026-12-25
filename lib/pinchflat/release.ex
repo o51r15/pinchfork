@@ -9,6 +9,7 @@ defmodule Pinchflat.Release do
 
   alias Pinchflat.Env
   alias Pinchflat.Backups
+  alias Pinchflat.Platform
   alias Pinchflat.Utils.FilesystemUtils
 
   def migrate do
@@ -56,18 +57,18 @@ defmodule Pinchflat.Release do
   def check_file_permissions do
     load_app()
 
+    docker_directories =
+      if Platform.windows?(), do: [], else: ["/config", "/downloads", "/etc/yt-dlp", "/etc/yt-dlp/plugins"]
+
     directories =
-      [
-        "/config",
-        "/downloads",
-        "/etc/yt-dlp",
-        "/etc/yt-dlp/plugins",
+      docker_directories
+      |> Kernel.++([
         Application.get_env(:pinchflat, :media_directory),
         Application.get_env(:pinchflat, :tmpfile_directory),
         Application.get_env(:pinchflat, :extras_directory),
         Application.get_env(:pinchflat, :metadata_directory),
         Application.get_env(:tzdata, :data_dir)
-      ]
+      ])
       |> Enum.uniq()
       |> Enum.filter(&(&1 != nil))
 
@@ -86,7 +87,7 @@ defmodule Pinchflat.Release do
           Env.stop("The disk with the folder #{dir} is full. Free up some space and start Pinchfork again.")
 
         {:error, :erofs} ->
-          Env.stop("The folder connected to #{dir} is read-only. Allow writing to it in your Docker settings.")
+          Env.stop(read_only_message(dir))
 
         {:error, reason} ->
           Env.stop("Pinchfork can't write to the folder #{dir} (#{:file.format_error(reason)}).")
@@ -200,7 +201,28 @@ defmodule Pinchflat.Release do
     Application.load(@app)
   end
 
+  defp read_only_message(dir) do
+    if Platform.windows?(),
+      do: "The folder #{dir} is read-only.",
+      else: "The folder connected to #{dir} is read-only. Allow writing to it in your Docker settings."
+  end
+
   defp permission_denied_message(dir) do
+    if Platform.windows?(), do: windows_permission_message(dir), else: docker_permission_message(dir)
+  end
+
+  defp windows_permission_message(dir) do
+    """
+    It isn't allowed to write to the folder #{dir}.
+
+    Pinchfork runs as its own Windows user. Give that user the folder, in a Command Prompt that you
+    open with "Run as administrator":
+
+        icacls "#{String.replace(dir, "/", "\\")}" /grant "NT SERVICE\\Pinchfork:(OI)(CI)M"
+    """
+  end
+
+  defp docker_permission_message(dir) do
     {user, _} = System.cmd("id", ["-u"])
     {group, _} = System.cmd("id", ["-g"])
 

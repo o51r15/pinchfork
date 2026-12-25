@@ -4,6 +4,8 @@ defmodule Pinchflat.Lifecycle.UserScripts.CommandRunnerTest do
   alias Pinchflat.Utils.FilesystemUtils
   alias Pinchflat.Lifecycle.UserScripts.CommandRunner, as: Runner
 
+  @moduletag :linux
+
   setup do
     FilesystemUtils.write_p!(filepath(), "")
     File.chmod(filepath(), 0o755)
