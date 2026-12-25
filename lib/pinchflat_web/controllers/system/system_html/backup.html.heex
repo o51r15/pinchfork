@@ -59,20 +59,25 @@
     />
     <div class="text-sm text-fg">
       <p :if={@dir_status == :missing}>
-        There's no <code class="font-mono text-[13px]">{@backup_dir}</code> folder, so backups can't be made.
+        There's no <code class="font-mono text-[13px]">{Platform.display_path(@backup_dir)}</code>
+        folder, so backups can't be made.
       </p>
       <p :if={@dir_status == :read_only}>
-        Pinchfork can't write to <code class="font-mono text-[13px]">{@backup_dir}</code>, so backups can't be made.
-        Check the folder's permissions on the host.
+        Pinchfork can't write to <code class="font-mono text-[13px]">{Platform.display_path(@backup_dir)}</code>, so backups can't be made. {if Platform.windows?(),
+          do: "Running Pinchfork's installer again fixes that.",
+          else: "Check the folder's permissions on the host."}
       </p>
       <p :if={@dir_status == :ok}>
-        <code class="font-mono text-[13px]">{@backup_dir}</code>
+        <code class="font-mono text-[13px]">{Platform.display_path(@backup_dir)}</code>
         is inside the container, so backups are lost when the container is recreated (for example when you update).
       </p>
-      <p :if={@dir_status != :read_only} class="mt-1 text-muted">
+      <p :if={@dir_status == :missing and Platform.windows?()} class="mt-1 text-muted">
+        It comes back when you restart the computer.
+      </p>
+      <p :if={@dir_status != :read_only and not Platform.windows?()} class="mt-1 text-muted">
         Map it to a folder on the host in your compose file, under the Pinchfork service's volumes:
       </p>
-      <div :if={@dir_status != :read_only} class="mt-2">
+      <div :if={@dir_status != :read_only and not Platform.windows?()} class="mt-2">
         <.command_block id="backup-volume-line" commands={["- /path/to/backups:#{@backup_dir}"]} />
       </div>
     </div>
@@ -159,16 +164,24 @@
   <%!-- Restoring --%>
   <.card
     title="Restoring a backup"
-    description="Use Restore next to a backup: it makes a safety backup first and changes nothing if it fails. If Pinchfork won't start at all, you can restore by hand."
+    description={
+      "Use Restore next to a backup: it makes a safety backup first and changes nothing if it fails." <>
+        if(Platform.windows?(), do: "", else: " If Pinchfork won't start at all, you can restore by hand.")
+    }
     class="mt-6"
     id="backup-restore"
   >
     <div class="flex flex-col gap-3 border-t border-line px-5 py-4 text-sm text-fg">
-      <p>
+      <p :if={Platform.windows?()}>
+        The backups are in <code class="font-mono text-[13px]">{Platform.display_path(@backup_dir)}</code>. Copy one to
+        another disk now and then, in case this one breaks. A backup from Pinchfork in Docker works here too: upload it above.
+      </p>
+      <p :if={!Platform.windows?()}>
         To restore by hand: on the host, in the folder that holds your backups, run these one at a time. They use the container
         names from the sample compose file (<code class="font-mono text-[13px]">pinchfork</code> and <code class="font-mono text-[13px]">pinchfork-db</code>); change them if yours differ, and put your backup's file name in the third line.
       </p>
       <.command_block
+        :if={!Platform.windows?()}
         id="restore-commands"
         commands={[
           "docker stop pinchfork",

@@ -126,7 +126,7 @@ defmodule PinchflatWeb.Setup.SetupLive do
           </span>
           <div class="min-w-0 flex-1">
             <div class="text-sm font-medium text-fg">{check.name}</div>
-            <div class="truncate font-mono text-xs text-muted">{check.path}</div>
+            <div class="truncate font-mono text-xs text-muted">{Pinchflat.Platform.display_path(check.path)}</div>
           </div>
           <span class="text-right text-[13px] text-muted">{check.result}</span>
         </div>

@@ -12,6 +12,7 @@ defmodule Pinchflat.Application do
     attach_oban_telemetry()
     Pinchflat.Downloading.Progress.init()
     Logger.add_handlers(:pinchflat)
+    Pinchflat.Platform.stop_when_stdin_closes()
 
     # See https://hexdocs.pm/elixir/Supervisor.html
     # for other strategies and supported options

@@ -7,7 +7,6 @@ import (
 	"os"
 	"os/exec"
 	"syscall"
-	"unsafe"
 
 	"golang.org/x/sys/windows"
 )
@@ -56,25 +55,12 @@ func run(program string, args []string) int {
 // is in it as well, from its first moment. That matters for yt-dlp.exe: it unpacks itself and
 // starts the real yt-dlp, which starts ffmpeg, so stopping only what we started isn't enough.
 //
-// Windows ends whatever is still in the job when its last handle closes. We hold the only one,
-// so that also happens when this process exits or is killed. The handle is never closed by hand.
+// The job's handle is never closed by hand: Windows then ends whatever is still in it when this
+// process exits or is killed.
 func joinNewJob() (windows.Handle, error) {
-	job, err := windows.CreateJobObject(nil, nil)
+	job, err := newJob()
 	if err != nil {
 		return 0, err
 	}
-
-	info := windows.JOBOBJECT_EXTENDED_LIMIT_INFORMATION{}
-	info.BasicLimitInformation.LimitFlags = windows.JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
-
-	if _, err := windows.SetInformationJobObject(
-		job,
-		windows.JobObjectExtendedLimitInformation,
-		uintptr(unsafe.Pointer(&info)),
-		uint32(unsafe.Sizeof(info)),
-	); err != nil {
-		return 0, err
-	}
-
 	return job, windows.AssignProcessToJobObject(job, windows.CurrentProcess())
 }

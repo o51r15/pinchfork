@@ -55,6 +55,17 @@ defmodule Pinchflat.EnvTest do
     assert_raise Env.Error, ~r/has to be info or debug/, &Env.log_level/0
   end
 
+  test "listens everywhere, unless LISTEN_ADDRESS says otherwise" do
+    assert Env.listen_address(false) == {0, 0, 0, 0}
+    assert Env.listen_address(true) == {0, 0, 0, 0, 0, 0, 0, 0}
+
+    set("LISTEN_ADDRESS", "127.0.0.1")
+    assert Env.listen_address(false) == {127, 0, 0, 1}
+
+    set("LISTEN_ADDRESS", "localhost")
+    assert_raise Env.Error, ~r/has to be an IP address/, fn -> Env.listen_address(false) end
+  end
+
   test "unwraps what pinchfork-host.exe wrapped for Erlang" do
     set("MEDIA_PATH", "pinchfork-base64:" <> Base.encode64("C:/Videos 🎬"))
     assert Env.path("MEDIA_PATH") == "C:/Videos 🎬"

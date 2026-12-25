@@ -1,6 +1,8 @@
 defmodule PinchflatWeb.System.SystemHTML do
   use PinchflatWeb, :html
 
+  alias Pinchflat.Platform
+
   embed_templates "system_html/*"
 
   @doc """

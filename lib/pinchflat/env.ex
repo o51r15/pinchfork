@@ -72,6 +72,25 @@ defmodule Pinchflat.Env do
   end
 
   @doc """
+  The address Pinchfork listens on. LISTEN_ADDRESS is for Windows, where it's 127.0.0.1 unless
+  other devices may open Pinchfork. In a container it has to be reachable from outside.
+
+  Returns :inet.ip_address(). Raises `Pinchflat.Env.Error`.
+  """
+  def listen_address(ipv6?) do
+    default = if ipv6?, do: "::", else: "0.0.0.0"
+    value = get("LISTEN_ADDRESS", default)
+
+    case value |> String.to_charlist() |> :inet.parse_strict_address() do
+      {:ok, address} ->
+        address
+
+      {:error, _} ->
+        raise Error, ~s(LISTEN_ADDRESS is set to "#{value}", but it has to be an IP address, like 127.0.0.1.)
+    end
+  end
+
+  @doc """
   Returns atom(). Raises `Pinchflat.Env.Error`.
   """
   def log_level do

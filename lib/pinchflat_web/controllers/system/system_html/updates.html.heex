@@ -1,7 +1,11 @@
 <div class="mx-auto max-w-4xl">
   <.page_header
     title="Updates"
-    description="Pinchfork updates by pulling a new Docker image. yt-dlp keeps itself current."
+    description={
+      if Platform.windows?(),
+        do: "You update Pinchfork by installing the new version over this one. yt-dlp keeps itself current.",
+        else: "Pinchfork updates by pulling a new Docker image. yt-dlp keeps itself current."
+    }
   />
 
   <.card title="Installed" id="updates-installed">
@@ -52,7 +56,22 @@
         <span class="grid h-6 w-6 shrink-0 place-items-center rounded-full bg-accent-soft text-xs font-semibold text-accent">
           2
         </span>
-        <div class="min-w-0 flex-1">
+        <div :if={Platform.windows?()} class="min-w-0 flex-1">
+          <p class="font-medium">Download and run the new installer</p>
+          <p class="mt-0.5 text-muted">
+            Get it from the
+            <.link
+              href="https://github.com/o51r15/pinchfork/releases"
+              target="_blank"
+              rel="noopener noreferrer"
+              class="font-medium text-accent hover:underline"
+            >
+              releases page
+            </.link>
+            and run it on this computer. It remembers your choices, so you can click Next all the way.
+          </p>
+        </div>
+        <div :if={!Platform.windows?()} class="min-w-0 flex-1">
           <p class="font-medium">Pull the new image and restart</p>
           <p class="mb-2 mt-0.5 text-muted">On the host, in the folder with your compose file:</p>
           <.command_block id="update-commands" commands={["docker compose pull", "docker compose up -d"]} />
@@ -69,7 +88,9 @@
               href={~p"/system/status"}
               class="font-medium text-accent hover:underline"
             >Status</.link>.
-            Your sources, settings and downloads are kept: they live in the database and your mapped folders, not in the image.
+            Your sources, settings and downloads are kept{if Platform.windows?(),
+              do: ".",
+              else: ": they live in the database and your mapped folders, not in the image."}
           </p>
         </div>
       </li>

@@ -13,6 +13,7 @@ defmodule PinchflatWeb.Settings.SettingsLive do
   alias Pinchflat.Env
   alias Pinchflat.Repo
   alias Pinchflat.Accounts
+  alias Pinchflat.Platform
   alias Pinchflat.Settings
   alias Pinchflat.Discovery
   alias Pinchflat.Sources.Source
@@ -551,8 +552,12 @@ defmodule PinchflatWeb.Settings.SettingsLive do
     </.form>
 
     <.card
-      title="Set by Docker"
-      description="These come from the container's environment and can't be changed here."
+      title={set_outside_title()}
+      description={
+        if Platform.windows?(),
+          do: "These can't be changed here. General says where they come from.",
+          else: "These come from the container's environment and can't be changed here."
+      }
       class="mt-6"
     >
       <.settings_row
@@ -728,7 +733,12 @@ defmodule PinchflatWeb.Settings.SettingsLive do
     >
       <.settings_row
         label="Connection"
-        help="The bgutil-provider container in the example compose file. If yours runs somewhere else, set POT_PROVIDER_URL."
+        help={
+          if Platform.windows?(),
+            do: "It comes with Pinchfork and starts by itself.",
+            else:
+              "The bgutil-provider container in the example compose file. If yours runs somewhere else, set POT_PROVIDER_URL."
+        }
       >
         <div class="flex flex-wrap items-center gap-2">
           <.status_chip :if={@po_status == :checking}>Checking…</.status_chip>
@@ -880,7 +890,7 @@ defmodule PinchflatWeb.Settings.SettingsLive do
     <.card title="Who can open feeds" id="feed-access">
       <.settings_row
         label="Feed access"
-        help="Feeds can't use your Pinchfork sign-in, because podcast apps can't sign in. They are protected by the Docker settings shown here instead."
+        help="Feeds can't use your Pinchfork sign-in, because podcast apps can't sign in. They are protected by the settings shown here instead, which are set outside Pinchfork (see General)."
       >
         <div class="flex flex-col items-start gap-2">
           <.status_chip :if={feed_access() == :open} kind={:warn}>Open to anyone who has the link</.status_chip>
@@ -1033,7 +1043,14 @@ defmodule PinchflatWeb.Settings.SettingsLive do
     </.card>
 
     <.card title="Account" class="mt-6" id="account-card">
-      <.settings_row label="Signed in as" help="Lost your password? Run reset_password inside the container.">
+      <.settings_row
+        label="Signed in as"
+        help={
+          if Platform.windows?(),
+            do: "Lost your password? Choose “Reset a Pinchfork password” in the Start menu.",
+            else: "Lost your password? Run reset_password inside the container."
+        }
+      >
         <span class="text-sm font-medium text-fg">{@current_user.username}</span>
       </.settings_row>
       <.settings_row label="Change password" help="You'll be signed out everywhere and asked to sign in again.">
@@ -1058,8 +1075,13 @@ defmodule PinchflatWeb.Settings.SettingsLive do
     </.card>
 
     <.card
-      title="Set by Docker"
-      description="Settings that come from the container's environment. Change them in your compose file and restart."
+      title={set_outside_title()}
+      description={
+        if Platform.windows?(),
+          do:
+            "For advanced users. They're in the “environment” part of #{Env.get("PINCHFORK_SETTINGS_FILE", "settings.json")}, and count after a restart of the computer.",
+          else: "Settings that come from the container's environment. Change them in your compose file and restart."
+      }
       class="mt-6"
       id="env-card"
     >
@@ -1324,6 +1346,8 @@ defmodule PinchflatWeb.Settings.SettingsLive do
       true -> :network
     end
   end
+
+  defp set_outside_title, do: if(Platform.windows?(), do: "Set outside Pinchfork", else: "Set by Docker")
 
   defp env_on?(name) when name in ["LOCALTEMP", "EXPOSE_FEED_ENDPOINTS"], do: Env.on?(name)
   defp env_on?(name), do: Env.get(name) != nil

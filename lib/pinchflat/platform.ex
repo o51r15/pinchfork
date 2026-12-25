@@ -35,6 +35,15 @@ defmodule Pinchflat.Platform do
   def normalize_path(path, _os), do: path
 
   @doc """
+  A path like the system itself writes it, to show to people.
+
+  Returns binary() | nil
+  """
+  def display_path(path, os \\ :os.type())
+  def display_path(nil, _os), do: nil
+  def display_path(path, os), do: if(windows?(os), do: String.replace(path, "/", "\\"), else: path)
+
+  @doc """
   The same for every path in what yt-dlp says about a video, wherever it is in there.
 
   Returns the same term()
@@ -70,6 +79,22 @@ defmodule Pinchflat.Platform do
   """
   def restart(os \\ :os.type()) do
     if windows?(os), do: System.stop(@restart_exit_code), else: :init.restart()
+  end
+
+  @doc """
+  Stops Pinchfork when its input closes, if STOP_WHEN_STDIN_CLOSES is on. That's how the Windows
+  service asks: Windows has nothing like the signal Docker sends.
+
+  Returns :ok
+  """
+  def stop_when_stdin_closes do
+    if Pinchflat.Env.on?("STOP_WHEN_STDIN_CLOSES"), do: spawn(&wait_for_end_of_stdin/0)
+
+    :ok
+  end
+
+  defp wait_for_end_of_stdin do
+    if is_binary(IO.read(:stdio, :line)), do: wait_for_end_of_stdin(), else: System.stop(0)
   end
 
   @doc """

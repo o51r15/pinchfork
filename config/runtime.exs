@@ -126,7 +126,7 @@ if config_env() == :prod do
 
   config :pinchflat, PinchflatWeb.Endpoint,
     http: [
-      ip: if(enable_ipv6, do: {0, 0, 0, 0, 0, 0, 0, 0}, else: {0, 0, 0, 0}),
+      ip: Env.explain_errors(fn -> Env.listen_address(enable_ipv6) end),
       port: Env.explain_errors(fn -> Env.positive_integer("PORT", 4000) end)
     ],
     url: [path: base_route_path],

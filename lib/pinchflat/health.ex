@@ -114,10 +114,21 @@ defmodule Pinchflat.Health do
 
   defp write_advice(:enospc, _path), do: "The disk is full. Free up some space, then check again."
 
-  defp write_advice(:erofs, path),
+  defp write_advice(reason, path) do
+    if Platform.windows?(), do: windows_write_advice(reason, path), else: docker_write_advice(reason, path)
+  end
+
+  defp windows_write_advice(:erofs, path), do: "#{Platform.display_path(path)} is read-only."
+
+  defp windows_write_advice(_reason, path) do
+    "Pinchfork isn't allowed to write to #{Platform.display_path(path)}, or the drive isn't there. " <>
+      "Run Pinchfork's installer again: it gives Pinchfork the folder you pick."
+  end
+
+  defp docker_write_advice(:erofs, path),
     do: "The folder connected to #{path} is read-only. Allow writing to it in your Docker setup, then restart."
 
-  defp write_advice(_reason, path) do
+  defp docker_write_advice(_reason, path) do
     "Pinchfork isn't allowed to write to the folder connected to #{path}. Change the folder's permissions, " <>
       "or run Pinchfork as the user that owns it, then restart."
   end

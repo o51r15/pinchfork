@@ -32,7 +32,11 @@ defmodule Pinchflat.Release do
   Gives a user a new random password and prints it. Run from the host with:
 
       docker exec -it pinchfork /app/bin/reset_password <username>
+
+  On Windows it's in the Start menu, and the username is in PINCHFORK_USERNAME.
   """
+  def reset_password, do: "PINCHFORK_USERNAME" |> Env.get("") |> reset_password()
+
   def reset_password(username) when is_binary(username) do
     load_app()
     Application.ensure_all_started(:ssl)

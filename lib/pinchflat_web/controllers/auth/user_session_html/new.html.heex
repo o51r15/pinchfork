@@ -26,9 +26,13 @@
   <.button class="mt-6 w-full">Sign in</.button>
 
   <p class="mt-4 text-[13px] leading-5 text-muted">
-    Forgot your password? On the server, run
-    <code class="break-all rounded bg-surface-2 px-1 font-mono text-xs text-fg">
-      docker exec -it pinchfork /app/bin/reset_password &lt;username&gt;
-    </code>
+    <%= if Pinchflat.Platform.windows?() do %>
+      Forgot your password? On the computer Pinchfork runs on, open the Start menu and choose <span class="font-medium text-fg">Reset a Pinchfork password</span>.
+    <% else %>
+      Forgot your password? On the server, run
+      <code class="break-all rounded bg-surface-2 px-1 font-mono text-xs text-fg">
+        docker exec -it pinchfork /app/bin/reset_password &lt;username&gt;
+      </code>
+    <% end %>
   </p>
 </.form>
