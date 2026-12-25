@@ -11,6 +11,7 @@
 //	pinchfork-host.exe install [--downloads <folder>] [--port <port>] [--other-devices]
 //	pinchfork-host.exe start | stop | uninstall
 //	pinchfork-host.exe reset-password [username]
+//	pinchfork-host.exe free-port <port>              prints it, or the next one that's free
 //
 // And the app uses it for what Erlang can't do on Windows:
 //
@@ -66,7 +67,9 @@ func main() {
 	case command == "stop":
 		report(stopService())
 	case command == "reset-password":
-		report(resetPassword(defaultDataDir(), rest))
+		resetPasswordInWindow(rest)
+	case command == "free-port" && len(rest) == 1:
+		report(printFreePort(rest[0]))
 	default:
 		usage(args)
 	}

@@ -105,5 +105,57 @@ jobs:
           yarn --cwd assets install --frozen-lockfile
           mix assets.deploy
           mix release
-          test -f _build/prod/rel/pinchflat/bin/pinchflat.bat
-          test -f _build/prod/rel/pinchflat/lib/pinchflat-*/priv/pinchfork-host.exe
+
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+
+      - name: Put the program folder together
+        shell: pwsh
+        run: tooling/windows/package.ps1 -Release _build/prod/rel/pinchflat -Destination "$env:RUNNER_TEMP\Pinchfork" -Cache "$env:RUNNER_TEMP\downloads"
+
+      - name: Build the installer
+        shell: pwsh
+        run: tooling/windows/installer.ps1 -Source "$env:RUNNER_TEMP\Pinchfork" -Cache "$env:RUNNER_TEMP\downloads" -Destination dist
+
+      # Only people who can see this repository's Actions can download it. It isn't a release.
+      - name: Keep the installer for the tests
+        uses: actions/upload-artifact@v5
+        with:
+          name: PinchforkSetup
+          path: dist/PinchforkSetup-*.exe
+          compression-level: 0
+          retention-days: 14
+
+  # On machines that never saw anything of the build
+  try:
+    name: Try the installer on ${{ matrix.os }}
+    needs: windows
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2022, windows-2025]
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v5
+
+      - uses: actions/download-artifact@v6
+        with:
+          name: PinchforkSetup
+          path: setup
+
+      - name: Install it, use it, update it, remove it
+        shell: pwsh
+        run: tooling/windows/try_installer.ps1 -Setup (Get-Item setup/PinchforkSetup-*.exe).FullName
+
+      - name: Its logs
+        if: always()
+        shell: pwsh
+        run: |
+          foreach ($log in "$env:ProgramData\Pinchfork\logs\service.log", "$env:ProgramData\Pinchfork\logs\database.log", "$env:TEMP\setup*.log") {
+            Get-Item $log -ErrorAction SilentlyContinue | ForEach-Object { "::group::$_"; Get-Content $_ -Tail 200; '::endgroup::' }
+          }

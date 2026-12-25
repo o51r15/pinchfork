@@ -8,6 +8,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"net"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -229,6 +230,59 @@ func command(name string, args ...string) error {
 		return fmt.Errorf("%s failed (%w): %s", name, err, output)
 	}
 	return nil
+}
+
+func printFreePort(first string) error {
+	port, err := strconv.Atoi(first)
+	if err != nil {
+		return err
+	}
+	for ; port <= 65535; port++ {
+		if portIsFree(port) {
+			fmt.Println(port)
+			return nil
+		}
+	}
+	return errors.New("no port is free")
+}
+
+// Something can use it for this computer only, or for the whole network. Windows allows both at
+// once, so both have to be free.
+func portIsFree(port int) bool {
+	for _, host := range []string{"127.0.0.1", "0.0.0.0", "::1", "::"} {
+		listener, err := net.Listen("tcp", net.JoinHostPort(host, strconv.Itoa(port)))
+		if err == nil {
+			listener.Close()
+		} else if errors.Is(err, windows.WSAEADDRINUSE) || errors.Is(err, windows.WSAEACCES) {
+			return false
+		}
+	}
+	return true
+}
+
+// resetPasswordInWindow is for the Start menu. Only administrators can read the settings, so it
+// asks Windows for that, and the window stays open until the new password has been read.
+func resetPasswordInWindow(args []string) {
+	if len(args) > 0 {
+		report(resetPassword(defaultDataDir(), args))
+		return
+	}
+
+	if !windows.GetCurrentProcessToken().IsElevated() {
+		program, err := os.Executable()
+		report(err)
+		verb, _ := windows.UTF16PtrFromString("runas")
+		path, _ := windows.UTF16PtrFromString(program)
+		parameters, _ := windows.UTF16PtrFromString("reset-password")
+		report(windows.ShellExecute(0, verb, path, parameters, nil, windows.SW_SHOWNORMAL))
+		return
+	}
+
+	if err := resetPassword(defaultDataDir(), nil); err != nil {
+		fmt.Println(err)
+	}
+	fmt.Print("\nPress Enter to close this window.")
+	bufio.NewReader(os.Stdin).ReadString('\n')
 }
 
 var usernamePattern = regexp.MustCompile(`^[^\x00-\x1f]+$`)
