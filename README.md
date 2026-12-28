@@ -162,6 +162,7 @@ Moving an existing Pinchflat library over isn't possible yet: Pinchfork starts w
 ## Help and bug reports
 
 - Something broken, or an idea? [Open an issue](https://github.com/o51r15/pinchfork/issues). System › Status has a button that copies the details to include.
+- A security problem? [Report it privately](SECURITY.md), not in an issue.
 - A question? Ask in [Discussions](https://github.com/o51r15/pinchfork/discussions). The [FAQ](https://github.com/o51r15/pinchfork/wiki/FAQ) might have it already.
 
 ## Related projects
