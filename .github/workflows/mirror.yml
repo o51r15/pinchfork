@@ -4,12 +4,17 @@ on:
   push:
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 # One at a time: a release pushes a branch and a tag together
 concurrency:
   group: mirror
 
 jobs:
   mirror:
+    # GitHub gives Dependabot no secrets, so this can only fail there
+    if: github.actor != 'dependabot[bot]'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
