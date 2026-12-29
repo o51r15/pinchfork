@@ -387,7 +387,10 @@ defmodule Pinchflat.Downloading.DownloadOptionBuilderTest do
       refute :config_locations in res
     end
 
-    test "returns config files in order of precedence", %{media_item: media_item, base_dir: base_dir} do
+    test "returns config files most specific first, since yt-dlp goes with the first", %{
+      media_item: media_item,
+      base_dir: base_dir
+    } do
       source = media_item.source
       media_profile = source.media_profile
 
@@ -404,10 +407,10 @@ defmodule Pinchflat.Downloading.DownloadOptionBuilderTest do
       assert {:ok, res} = DownloadOptionBuilder.build(media_item)
 
       expected_order = [
-        {:config_locations, base_filepath},
-        {:config_locations, media_profile_filepath},
+        {:config_locations, media_item_filepath},
         {:config_locations, source_filepath},
-        {:config_locations, media_item_filepath}
+        {:config_locations, media_profile_filepath},
+        {:config_locations, base_filepath}
       ]
 
       assert Enum.filter(res, fn

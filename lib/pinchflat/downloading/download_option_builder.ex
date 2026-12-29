@@ -167,7 +167,8 @@ defmodule Pinchflat.Downloading.DownloadOptionBuilder do
   # all yt-dlp commands (like indexing)
   defp config_file_options(media_item) do
     base_dir = Path.join(Application.get_env(:pinchflat, :extras_directory), "yt-dlp-configs")
-    # Ordered by priority - the first file has the highest priority
+    # Ordered by priority - when files set the same option, yt-dlp goes with the first file.
+    # What we pass on the command line ourselves always beats all of them.
     filenames = [
       "media-item-#{media_item.id}-config.txt",
       "source-#{media_item.source_id}-config.txt",
@@ -175,18 +176,10 @@ defmodule Pinchflat.Downloading.DownloadOptionBuilder do
       "base-config.txt"
     ]
 
-    config_filepaths =
-      Enum.reduce(filenames, [], fn filename, acc ->
-        filepath = Path.join(base_dir, filename)
-
-        if FSUtils.exists_and_nonempty?(filepath) do
-          [filepath | acc]
-        else
-          acc
-        end
-      end)
-
-    Enum.map(config_filepaths, fn filepath -> {:config_locations, filepath} end)
+    filenames
+    |> Enum.map(&Path.join(base_dir, &1))
+    |> Enum.filter(&FSUtils.exists_and_nonempty?/1)
+    |> Enum.map(&{:config_locations, &1})
   end
 
   defp output_options(media_item_with_preloads) do
