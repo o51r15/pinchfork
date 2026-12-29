@@ -215,6 +215,34 @@ defmodule PinchflatWeb.MediaProfiles.MediaProfileFormLiveTest do
       assert profile.redownload_delay_days == 3
     end
 
+    test "a custom format is saved, shown again and can be cleared", %{conn: conn, profile: profile} do
+      selector = "worstvideo[height=1080]+bestaudio/best[height=1080]"
+      {:ok, view, _html} = live(conn, ~p"/media_profiles/#{profile}/edit")
+      refute has_element?(view, "#media_profile_format_selector")
+
+      view |> element("#toggle-advanced") |> render_click()
+      view |> form("#media-profile-form", media_profile: %{format_selector: " #{selector} "}) |> render_submit()
+      assert Repo.reload!(profile).format_selector == selector
+
+      {:ok, view, _html} = live(conn, ~p"/media_profiles/#{profile}/edit")
+      assert has_element?(view, ~s(#media_profile_format_selector[value="#{selector}"]))
+
+      view |> form("#media-profile-form", media_profile: %{format_selector: "  "}) |> render_submit()
+      assert Repo.reload!(profile).format_selector == nil
+    end
+
+    test "a custom format with the -f or quotes left in is flagged", %{conn: conn, profile: profile} do
+      {:ok, view, _html} = live(conn, ~p"/media_profiles/#{profile}/edit")
+      view |> element("#toggle-advanced") |> render_click()
+
+      for pasted <- [~s(-f "best"), ~s("best"), "'best'", "-"] do
+        html = view |> form("#media-profile-form", media_profile: %{format_selector: pasted}) |> render_submit()
+
+        assert html =~ "should be only what comes after -f"
+        assert Repo.reload!(profile).format_selector == nil
+      end
+    end
+
     test "an unused profile can be deleted from here", %{conn: conn, profile: profile} do
       {:ok, view, _html} = live(conn, ~p"/media_profiles/#{profile}/edit")
 

@@ -29,6 +29,7 @@ defmodule Pinchflat.Profiles.MediaProfile do
     audio_track
     preferred_resolution
     media_container
+    format_selector
     redownload_delay_days
     marked_for_deletion_at
   )a
@@ -69,6 +70,8 @@ defmodule Pinchflat.Profiles.MediaProfile do
     field :audio_track, :string
     field :preferred_resolution, Ecto.Enum, values: ~w(4320p 2160p 1440p 1080p 720p 480p 360p audio)a, default: :"1080p"
     field :media_container, :string, default: nil
+    # A yt-dlp format selector (what goes after `-f`) to use instead of the one we'd build
+    field :format_selector, :string
 
     field :marked_for_deletion_at, :utc_datetime
 
@@ -81,9 +84,14 @@ defmodule Pinchflat.Profiles.MediaProfile do
   def changeset(media_profile, attrs) do
     media_profile
     |> cast(attrs, @allowed_fields)
+    |> update_change(:format_selector, &(&1 && String.trim(&1)))
     |> validate_required(@required_fields)
     # Ensures it ends with `.{{ ext }}` or `.%(ext)s` or similar (with a little wiggle room)
     |> validate_format(:output_path_template, ext_regex(), message: "must end with .{{ ext }}")
+    # Someone pasting the whole option, `-f "..."`. A lone `-` would have yt-dlp wait for an answer.
+    |> validate_format(:format_selector, ~r/\A[^-"']/,
+      message: "should be only what comes after -f, without the quotes"
+    )
     |> validate_number(:redownload_delay_days, greater_than_or_equal_to: 0)
     |> unique_constraint(:name)
   end

@@ -20,7 +20,7 @@ defmodule PinchflatWeb.MediaProfiles.MediaProfileFormLive do
   alias Pinchflat.Profiles.OutputPathPreview
   alias PinchflatWeb.MediaProfiles.MediaProfileHTML
 
-  @fields ~w(name output_path_template preferred_resolution media_container shorts_behaviour
+  @fields ~w(name output_path_template preferred_resolution media_container format_selector shorts_behaviour
     livestream_behaviour download_subs embed_subs download_auto_subs sub_langs audio_track
     download_thumbnail embed_thumbnail download_metadata embed_metadata download_nfo
     download_source_images sponsorblock_behaviour sponsorblock_categories redownload_delay_days)a
@@ -247,7 +247,7 @@ defmodule PinchflatWeb.MediaProfiles.MediaProfileFormLive do
 
   defp uses_advanced?(params_map) do
     params_map["redownload_delay_days"] not in [nil, ""] or params_map["audio_track"] not in [nil, ""] or
-      params_map["download_auto_subs"] == "true"
+      params_map["format_selector"] not in [nil, ""] or params_map["download_auto_subs"] == "true"
   end
 
   defp taken_names(except_id) do
@@ -407,6 +407,25 @@ defmodule PinchflatWeb.MediaProfiles.MediaProfileFormLive do
               spellcheck="false"
               phx-debounce="300"
             />
+          </.settings_row>
+          <.settings_row
+            :if={@show_advanced}
+            label="Custom format"
+            for="media_profile_format_selector"
+            help="For yt-dlp users: a format selector, as you'd give to -f. Used instead of the resolution, audio language and preferred codecs. End it with /best, or videos without a match fail to download."
+          >
+            <input
+              type="text"
+              id="media_profile_format_selector"
+              name={@form[:format_selector].name}
+              value={@form[:format_selector].value}
+              class="pf-input font-mono text-sm"
+              placeholder="bestvideo[height<=1080]+bestaudio/best"
+              spellcheck="false"
+              autocapitalize="off"
+              phx-debounce="300"
+            />
+            <.field_errors field={@form[:format_selector]} />
           </.settings_row>
           <.settings_row
             :if={@show_advanced}

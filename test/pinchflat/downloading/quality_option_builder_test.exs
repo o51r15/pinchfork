@@ -106,4 +106,26 @@ defmodule Pinchflat.Downloading.QualityOptionBuilderTest do
       assert {:format, "bestvideo*+bestaudio/best"} in res
     end
   end
+
+  describe "build/1 when testing custom format selectors" do
+    @selector "worstvideo[height=1080]+bestaudio/best[height=1080]"
+
+    test "replaces our format, sorting and audio track" do
+      media_profile = media_profile_fixture(%{format_selector: @selector, audio_track: "en"})
+
+      assert QualityOptionBuilder.build(media_profile) == [remux_video: "mp4", format: @selector]
+    end
+
+    test "keeps the file type" do
+      media_profile = media_profile_fixture(%{format_selector: @selector, media_container: "mkv"})
+
+      assert QualityOptionBuilder.build(media_profile) == [remux_video: "mkv", format: @selector]
+    end
+
+    test "still extracts the audio for audio profiles" do
+      media_profile = media_profile_fixture(%{format_selector: "worstaudio", preferred_resolution: :audio})
+
+      assert QualityOptionBuilder.build(media_profile) == [:extract_audio, audio_format: "best", format: "worstaudio"]
+    end
+  end
 end

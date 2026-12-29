@@ -36,7 +36,7 @@
       <div>
         <dt class="text-muted">Quality</dt>
         <dd class="mt-0.5 font-medium text-fg">
-          {if profile.preferred_resolution == :audio, do: "Audio only", else: profile.preferred_resolution}
+          {quality_label(profile)}
         </dd>
       </div>
       <div>

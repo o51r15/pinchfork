@@ -13,29 +13,44 @@ defmodule Pinchflat.Downloading.QualityOptionBuilder do
   Builds the quality-related options for yt-dlp to download media based on the given media profile
 
   Includes things like container, preferred format/codec, and audio track options.
-  """
-  def build(%MediaProfile{preferred_resolution: :audio, media_container: container} = media_profile) do
-    acodec = Settings.get!(:audio_codec_preference)
 
-    [
-      :extract_audio,
-      format_sort: "+acodec:#{acodec}",
-      audio_format: container || "best",
-      format: build_format_string(media_profile)
-    ]
+  A profile's own format selector replaces the resolution, codec and audio track preferences.
+  That includes the sorting: yt-dlp ranks `best` and `worst` by it, so with ours left in, the
+  selector would pick something else than it does in yt-dlp itself.
+  """
+  def build(%MediaProfile{format_selector: selector} = media_profile) when is_binary(selector) do
+    container_options(media_profile) ++ [format: selector]
   end
 
-  def build(%MediaProfile{preferred_resolution: resolution_atom, media_container: container} = media_profile) do
+  def build(%MediaProfile{preferred_resolution: :audio} = media_profile) do
+    acodec = Settings.get!(:audio_codec_preference)
+
+    container_options(media_profile) ++
+      [
+        format_sort: "+acodec:#{acodec}",
+        format: build_format_string(media_profile)
+      ]
+  end
+
+  def build(%MediaProfile{preferred_resolution: resolution_atom} = media_profile) do
     vcodec = Settings.get!(:video_codec_preference)
     acodec = Settings.get!(:audio_codec_preference)
     {resolution_string, _} = resolution_atom |> Atom.to_string() |> Integer.parse()
 
-    [
-      # Since Plex doesn't support reading metadata from MKV
-      remux_video: container || "mp4",
-      format_sort: "res:#{resolution_string},+codec:#{vcodec}:#{acodec}",
-      format: build_format_string(media_profile)
-    ]
+    container_options(media_profile) ++
+      [
+        format_sort: "res:#{resolution_string},+codec:#{vcodec}:#{acodec}",
+        format: build_format_string(media_profile)
+      ]
+  end
+
+  defp container_options(%MediaProfile{preferred_resolution: :audio, media_container: container}) do
+    [:extract_audio, audio_format: container || "best"]
+  end
+
+  defp container_options(%MediaProfile{media_container: container}) do
+    # Since Plex doesn't support reading metadata from MKV
+    [remux_video: container || "mp4"]
   end
 
   defp build_format_string(%MediaProfile{preferred_resolution: :audio, audio_track: audio_track}) do

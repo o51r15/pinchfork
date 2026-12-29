@@ -28,6 +28,12 @@ defmodule PinchflatWeb.MediaProfileControllerTest do
       conn = get(conn, ~p"/media_profiles")
       refute html_response(conn, 200) =~ profile.name
     end
+
+    test "says when a profile uses a custom format", %{conn: conn} do
+      media_profile_fixture(format_selector: "worst")
+
+      assert conn |> get(~p"/media_profiles") |> html_response(200) =~ "Custom format"
+    end
   end
 
   describe "delete media_profile in all cases" do
