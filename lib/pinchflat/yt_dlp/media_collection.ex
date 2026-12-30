@@ -85,7 +85,10 @@ defmodule Pinchflat.YtDlp.MediaCollection do
     ]
 
     all_command_opts = default_opts ++ command_opts
-    output_template = "%(.{channel,channel_id,playlist_id,playlist_title,filename})j"
+
+    output_template =
+      "%(.{channel,channel_id,playlist_id,playlist_title,playlist_channel,playlist_channel_id,filename})j"
+
     action = :get_source_details
 
     with {:ok, output} <- backend_runner().run(source_url, action, all_command_opts, output_template, addl_opts),
@@ -199,6 +202,10 @@ defmodule Pinchflat.YtDlp.MediaCollection do
       channel_name: response["channel"],
       playlist_id: response["playlist_id"],
       playlist_name: response["playlist_title"],
+      # The channel the page itself is on, which is there even when YouTube doesn't give the
+      # first video's details
+      playlist_channel: response["playlist_channel"],
+      playlist_channel_id: response["playlist_channel_id"],
       # It's not a name, it's a path dammit!
       # This actually isn't used for the inital response - it's
       # used later to update a source's metadata

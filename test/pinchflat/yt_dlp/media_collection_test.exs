@@ -111,7 +111,9 @@ defmodule Pinchflat.YtDlp.MediaCollectionTest do
     test "passes the expected args to the runner" do
       expect(YtDlpRunnerMock, :run, fn @channel_url, :get_source_details, opts, ot, _addl_opts ->
         assert opts == [:simulate, :skip_download, :ignore_no_formats_error, playlist_end: 1]
-        assert ot == "%(.{channel,channel_id,playlist_id,playlist_title,filename})j"
+
+        assert ot ==
+                 "%(.{channel,channel_id,playlist_id,playlist_title,playlist_channel,playlist_channel_id,filename})j"
 
         {:ok, "{}"}
       end)

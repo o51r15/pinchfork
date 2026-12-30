@@ -10,6 +10,7 @@ defmodule Pinchflat.Sources do
   alias Pinchflat.Media
   alias Pinchflat.Tasks
   alias Pinchflat.Sources.Source
+  alias Pinchflat.Sources.CollectionType
   alias Pinchflat.Media.AvailabilityPolicy
   alias Pinchflat.Profiles.MediaProfile
   alias Pinchflat.YtDlp.MediaCollection
@@ -227,16 +228,7 @@ defmodule Pinchflat.Sources do
 
     case MediaCollection.get_source_details(url, [], addl_opts) do
       {:ok, details} ->
-        type = if details.playlist_id == details.channel_id, do: :channel, else: :playlist
-
-        {:ok,
-         %{
-           type: type,
-           id: if(type == :channel, do: details.channel_id, else: details.playlist_id),
-           name: if(type == :channel, do: details.channel_name, else: details.playlist_name),
-           url: url,
-           details: details
-         }}
+        {:ok, url |> CollectionType.resolve(details) |> Map.merge(%{url: url, details: details})}
 
       {:error, message, _status} ->
         {:error, error_text(message)}
@@ -244,6 +236,15 @@ defmodule Pinchflat.Sources do
       {:error, message} ->
         {:error, error_text(message)}
     end
+  end
+
+  @doc """
+  The same `lookup_source/1` result as the type someone picked by hand (nil: work it out again).
+
+  Returns map()
+  """
+  def lookup_as(%{url: url, details: details} = info, type) do
+    Map.merge(info, CollectionType.resolve(url, details, type))
   end
 
   @doc """
@@ -297,6 +298,10 @@ defmodule Pinchflat.Sources do
           _ -> add_source_details_to_changeset(source, changeset)
         end
 
+      # Picked the other type for the same link: the ID and name that go with it change too
+      %Ecto.Changeset{changes: %{collection_type: _}, data: %{original_url: url}} = changeset when is_binary(url) ->
+        add_source_details_to_changeset(source, changeset)
+
       changeset ->
         changeset
     end
@@ -322,7 +327,7 @@ defmodule Pinchflat.Sources do
   end
 
   defp add_source_details_to_changeset(source, changeset) do
-    original_url = changeset.changes.original_url
+    original_url = Ecto.Changeset.get_field(changeset, :original_url)
     should_use_cookies = Ecto.Changeset.get_field(changeset, :cookie_behaviour) == :all_operations
     # Skipping sleep interval since this is UI blocking and we want to keep this as fast as possible
     addl_opts = [use_cookies: should_use_cookies, skip_sleep_interval: true]
@@ -349,28 +354,9 @@ defmodule Pinchflat.Sources do
 
   defp add_source_details_by_collection_type(source, changeset, source_details) do
     %Ecto.Changeset{changes: changes} = changeset
-
-    # Use user-specified collection_type if provided, otherwise auto-detect.
-    # Auto-detection uses playlist_id == channel_id heuristic which can fail on ARM
-    # where yt-dlp returns different IDs for the same YouTube channel handle URL.
-    effective_type =
-      changes[:collection_type] ||
-        if source_details.playlist_id == source_details.channel_id, do: :channel, else: :playlist
-
-    collection_changes =
-      if effective_type == :channel do
-        %{
-          collection_type: :channel,
-          collection_id: source_details.channel_id,
-          collection_name: source_details.channel_name
-        }
-      else
-        %{
-          collection_type: :playlist,
-          collection_id: source_details.playlist_id,
-          collection_name: source_details.playlist_name
-        }
-      end
+    url = Ecto.Changeset.get_field(changeset, :original_url)
+    found = CollectionType.resolve(url, source_details, changes[:collection_type])
+    collection_changes = %{collection_type: found.type, collection_id: found.id, collection_name: found.name}
 
     change_source(source, Map.merge(changes, collection_changes))
   end
@@ -474,7 +460,7 @@ defmodule Pinchflat.Sources do
       {%{__meta__: %{state: :built}}, _} ->
         SourceMetadataStorageWorker.kickoff_with_task(source)
 
-      {_, %{original_url: _}} ->
+      {_, changes} when is_map_key(changes, :original_url) or is_map_key(changes, :collection_type) ->
         SourceMetadataStorageWorker.kickoff_with_task(source)
 
       _ ->

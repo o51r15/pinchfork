@@ -294,6 +294,84 @@ defmodule PinchflatWeb.Sources.SourceNewLiveTest do
     end
   end
 
+  describe "channel or playlist" do
+    @uc_id "UCHnyfMqiRRG1u-2MsSQLbXA"
+
+    # What yt-dlp says when YouTube holds back the first video's details
+    defp blocked_json do
+      Jason.encode(%{
+        playlist_id: @uc_id,
+        playlist_title: "Woodworking Weekly - Videos",
+        playlist_channel: "Woodworking Weekly",
+        playlist_channel_id: @uc_id
+      })
+    end
+
+    setup do
+      stub(YtDlpRunnerMock, :run, fn
+        _, :get_source_details, _, _, _ -> blocked_json()
+        _, _, _, _, _ -> {:ok, ""}
+      end)
+
+      :ok
+    end
+
+    test "a channel is a channel when its first video's details are missing", %{conn: conn} do
+      {:ok, view, _html} = live(conn, ~p"/sources/new")
+
+      view |> form("#source-form", source: %{url: "@woodworkingweekly"}) |> render_change()
+      render_async(view)
+
+      assert has_element?(view, "#lookup-preview", "Channel")
+      assert has_element?(view, ~s(#source_custom_name[value="Woodworking Weekly"]))
+
+      view |> form("#source-form") |> render_submit()
+      assert %{collection_type: :channel, collection_id: @uc_id} = Repo.one!(Source)
+    end
+
+    test "the type can be picked by hand, and back", %{conn: conn} do
+      {:ok, view, _html} = live(conn, ~p"/sources/new")
+
+      view |> form("#source-form", source: %{url: @channel_url}) |> render_change()
+      render_async(view)
+
+      view |> element("#type-choice button", "Add it as a playlist") |> render_click()
+      render_async(view)
+      assert has_element?(view, ~s(#source_custom_name[value="Woodworking Weekly - Videos"]))
+
+      view |> element("#type-choice button", "Add it as a channel") |> render_click()
+      render_async(view)
+      assert has_element?(view, ~s(#source_custom_name[value="Woodworking Weekly"]))
+
+      view |> element("#type-choice button", "Add it as a playlist") |> render_click()
+      view |> form("#source-form") |> render_submit()
+      assert %{collection_type: :playlist, collection_id: @uc_id} = Repo.one!(Source)
+    end
+
+    test "what was picked is for that link only", %{conn: conn} do
+      {:ok, view, _html} = live(conn, ~p"/sources/new")
+
+      view |> form("#source-form", source: %{url: @channel_url}) |> render_change()
+      render_async(view)
+      view |> element("#type-choice button", "Add it as a playlist") |> render_click()
+
+      view |> form("#source-form", source: %{url: "@someoneelse"}) |> render_change()
+      render_async(view)
+      view |> form("#source-form") |> render_submit()
+      assert Repo.one!(Source).collection_type == :channel
+    end
+
+    test "there's no choice for a link to a playlist", %{conn: conn} do
+      {:ok, view, _html} = live(conn, ~p"/sources/new")
+
+      view |> form("#source-form", source: %{url: "https://www.youtube.com/playlist?list=PL123"}) |> render_change()
+      render_async(view)
+
+      assert has_element?(view, "#lookup-preview", "Playlist")
+      refute has_element?(view, "#type-choice")
+    end
+  end
+
   describe "step by step" do
     setup do
       stub(YtDlpRunnerMock, :run, fn _, _, _, _, _ -> channel_json() end)

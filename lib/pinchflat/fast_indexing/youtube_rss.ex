@@ -60,9 +60,11 @@ defmodule Pinchflat.FastIndexing.YoutubeRss do
   def test_api_key(_api_key), do: {:error, "API key testing is not supported for RSS indexing"}
 
   defp rss_url_for_source(source) do
-    case source.collection_type do
-      :channel -> "https://www.youtube.com/feeds/videos.xml?channel_id=#{source.collection_id}"
-      :playlist -> "https://www.youtube.com/feeds/videos.xml?playlist_id=#{source.collection_id}"
+    case source do
+      # By its ID, so a channel that was added as a playlist gets its feed too
+      %{collection_id: "UC" <> _} -> "https://www.youtube.com/feeds/videos.xml?channel_id=#{source.collection_id}"
+      %{collection_type: :channel} -> "https://www.youtube.com/feeds/videos.xml?channel_id=#{source.collection_id}"
+      %{collection_type: :playlist} -> "https://www.youtube.com/feeds/videos.xml?playlist_id=#{source.collection_id}"
     end
   end
 

@@ -25,6 +25,7 @@ defmodule PinchflatWeb.Sources.SourceFormComponent do
   alias Pinchflat.Settings
   alias Pinchflat.YtDlp.ErrorText
   alias Pinchflat.Sources.SourceLink
+  alias Pinchflat.Sources.CollectionType
   alias Pinchflat.Sources.SizeEstimate
   alias Pinchflat.Sources.Source
   alias PinchflatWeb.Sources.SourceHTML
@@ -87,6 +88,7 @@ defmodule PinchflatWeb.Sources.SourceFormComponent do
         lookup: :idle,
         counted: nil,
         looked_up_text: "",
+        chosen_type: nil,
         auto_name: nil,
         mode_chosen: template != nil,
         errors: %{}
@@ -130,6 +132,20 @@ defmodule PinchflatWeb.Sources.SourceFormComponent do
     {:noreply, socket |> put_param("url", url) |> assign(errors: %{}) |> look_up(url)}
   end
 
+  # "Not a playlist?": the lookup got it wrong, or they know better
+  def handle_event("use_type", %{"type" => type}, %{assigns: %{lookup: {:ok, info}}} = socket)
+      when type in ["channel", "playlist"] do
+    type = String.to_existing_atom(type)
+
+    {:noreply,
+     socket
+     |> cancel_async(:count)
+     |> assign(chosen_type: type, counted: nil)
+     |> show_lookup(Sources.lookup_as(info, type))}
+  end
+
+  def handle_event("use_type", _params, socket), do: {:noreply, socket}
+
   def handle_event("go_to_step", %{"step" => name}, socket) do
     step = Enum.find(Keyword.keys(@steps), &(to_string(&1) == name))
 
@@ -155,6 +171,7 @@ defmodule PinchflatWeb.Sources.SourceFormComponent do
     with {:ok, url} <- link_to_add(params["url"]),
          :ok <- check_options(socket),
          {:ok, attrs} <- build_attrs(url, params, socket.assigns.template),
+         attrs = put_chosen_type(attrs, socket.assigns.chosen_type),
          {:ok, source} <- Sources.create_source(attrs, source_details: already_looked_up(socket, url)) do
       send(self(), {:source_added, source})
       {:noreply, socket}
@@ -204,7 +221,7 @@ defmodule PinchflatWeb.Sources.SourceFormComponent do
       socket
       |> cancel_async(:lookup)
       |> cancel_async(:count)
-      |> assign(looked_up_text: text, counted: nil)
+      |> assign(looked_up_text: text, chosen_type: nil, counted: nil)
 
     case SourceLink.parse(text) do
       :empty ->
@@ -225,12 +242,7 @@ defmodule PinchflatWeb.Sources.SourceFormComponent do
 
   @impl true
   def handle_async(:lookup, {:ok, {:ok, info}}, socket) do
-    {:noreply,
-     socket
-     |> assign(lookup: {:ok, info})
-     |> fill_name(info.name)
-     |> suggest_mode(info.type)
-     |> start_async(:count, fn -> Sources.count_videos(info) end)}
+    {:noreply, show_lookup(socket, info)}
   end
 
   def handle_async(:lookup, {:ok, {:error, message}}, socket) do
@@ -258,6 +270,14 @@ defmodule PinchflatWeb.Sources.SourceFormComponent do
 
   # The count is a nicety, so do without it
   def handle_async(:count, _failed, socket), do: {:noreply, socket}
+
+  defp show_lookup(socket, info) do
+    socket
+    |> assign(lookup: {:ok, info})
+    |> fill_name(info.name)
+    |> suggest_mode(info.type)
+    |> start_async(:count, fn -> Sources.count_videos(info) end)
+  end
 
   # Fills the name from the lookup unless the user has typed their own
   defp fill_name(socket, name) do
@@ -349,6 +369,10 @@ defmodule PinchflatWeb.Sources.SourceFormComponent do
       {:ok, attrs}
     end
   end
+
+  # Without one, creating the source works it out from the link
+  defp put_chosen_type(attrs, nil), do: attrs
+  defp put_chosen_type(attrs, type), do: Map.put(attrs, "collection_type", type)
 
   defp mode_attrs("recent", _), do: {:ok, %{"download_media" => true, "download_cutoff_date" => days_ago(@recent_days)}}
   defp mode_attrs("new", _), do: {:ok, %{"download_media" => true, "download_cutoff_date" => days_ago(0)}}
@@ -806,6 +830,18 @@ defmodule PinchflatWeb.Sources.SourceFormComponent do
             </div>
             <.status_chip kind={:accent}>{if info.type == :channel, do: "Channel", else: "Playlist"}</.status_chip>
           </div>
+          <p :if={CollectionType.choosable?(info.url)} class="mt-1.5 text-xs text-muted" id="type-choice">
+            Not a {info.type}?
+            <button
+              type="button"
+              phx-click="use_type"
+              phx-value-type={other_type(info.type)}
+              phx-target={@myself}
+              class="font-medium text-accent hover:underline"
+            >
+              Add it as a {other_type(info.type)}
+            </button>
+          </p>
         <% {:video, playlist_url, channel} -> %>
           <div class="rounded-lg border border-warn/40 bg-warn/10 px-3.5 py-3 text-sm text-fg" id="video-link">
             <p>That's a single video. Pinchfork follows whole channels and playlists. Which one do you want?</p>
@@ -856,6 +892,9 @@ defmodule PinchflatWeb.Sources.SourceFormComponent do
     </div>
     """
   end
+
+  defp other_type(:channel), do: :playlist
+  defp other_type(:playlist), do: :channel
 
   attr :mode, :string, required: true
   attr :lookup, :any, required: true

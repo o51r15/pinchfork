@@ -282,17 +282,16 @@ defmodule Pinchflat.SourcesTest do
       assert {:ok, %Source{}} = Sources.create_source(source_2_attrs)
     end
 
-    test "collection_type is inferred from source details" do
+    test "collection_type is inferred from the link and the source details" do
       expect(YtDlpRunnerMock, :run, &channel_mock/5)
       expect(YtDlpRunnerMock, :run, &playlist_mock/5)
 
-      valid_attrs = %{
-        media_profile_id: media_profile_fixture().id,
-        original_url: "https://www.youtube.com/channel/abc123"
-      }
+      attrs = %{media_profile_id: media_profile_fixture().id}
+      channel_attrs = Map.put(attrs, :original_url, "https://www.youtube.com/channel/abc123")
+      playlist_attrs = Map.put(attrs, :original_url, "https://www.youtube.com/playlist?list=abc123")
 
-      assert {:ok, %Source{} = source_1} = Sources.create_source(valid_attrs)
-      assert {:ok, %Source{} = source_2} = Sources.create_source(valid_attrs)
+      assert {:ok, %Source{} = source_1} = Sources.create_source(channel_attrs)
+      assert {:ok, %Source{} = source_2} = Sources.create_source(playlist_attrs)
 
       assert source_1.collection_type == :channel
       assert source_2.collection_type == :playlist

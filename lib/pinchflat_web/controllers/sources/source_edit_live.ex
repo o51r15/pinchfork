@@ -13,6 +13,7 @@ defmodule PinchflatWeb.Sources.SourceEditLive do
   alias Pinchflat.Repo
   alias Pinchflat.Sources
   alias Pinchflat.Sources.SourceLink
+  alias Pinchflat.Sources.CollectionType
   alias PinchflatWeb.Sources.SourceOptions
   alias PinchflatWeb.Sources.SourceFormComponent
   alias Pinchflat.Profiles
@@ -244,7 +245,7 @@ defmodule PinchflatWeb.Sources.SourceEditLive do
               <.settings_row
                 label="Link"
                 for="source_original_url"
-                help={"#{type_label(@source.collection_type)}. Changing the link looks it up again when you save."}
+                help="Changing the link looks it up again when you save."
               >
                 <input
                   type="text"
@@ -256,6 +257,17 @@ defmodule PinchflatWeb.Sources.SourceEditLive do
                   phx-debounce="400"
                 />
                 <.field_errors field={@form[:original_url]} />
+              </.settings_row>
+              <.settings_row
+                :if={CollectionType.choosable?(@form[:original_url].value)}
+                label="Type"
+                for="source_collection_type"
+                help="Worked out from the link. Change it only if Pinchfork got it wrong."
+              >
+                <.select_control
+                  field={@form[:collection_type]}
+                  options={[{"Channel", "channel"}, {"Playlist", "playlist"}]}
+                />
               </.settings_row>
               <.settings_row label="Media profile" for="source_media_profile_id" help="Quality, subtitles and file naming.">
                 <.select_control field={@form[:media_profile_id]} options={Enum.map(@profiles, &{&1.name, &1.id})} />
@@ -412,7 +424,4 @@ defmodule PinchflatWeb.Sources.SourceEditLive do
   end
 
   defp fast_index_on?(form), do: Phoenix.HTML.Form.normalize_value("checkbox", form[:fast_index].value)
-
-  defp type_label(:playlist), do: "A playlist"
-  defp type_label(_), do: "A channel"
 end

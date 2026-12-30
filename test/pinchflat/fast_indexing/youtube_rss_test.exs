@@ -42,6 +42,18 @@ defmodule Pinchflat.FastIndexing.YoutubeRssTest do
       assert {:ok, _} = YoutubeRss.get_recent_media_ids(source)
     end
 
+    test "calls the channel's URL for a channel that was added as a playlist" do
+      source = source_fixture(collection_type: :playlist, collection_id: "UCHnyfMqiRRG1u-2MsSQLbXA")
+
+      expect(HTTPClientMock, :get, fn url ->
+        assert url =~ "https://www.youtube.com/feeds/videos.xml?channel_id=#{source.collection_id}"
+
+        {:ok, ""}
+      end)
+
+      assert {:ok, _} = YoutubeRss.get_recent_media_ids(source)
+    end
+
     test "returns an error if the HTTP request fails", %{source: source} do
       expect(HTTPClientMock, :get, fn _url -> {:error, ""} end)
 

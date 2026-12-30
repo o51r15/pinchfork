@@ -28,6 +28,68 @@ defmodule PinchflatWeb.Sources.SourceEditLiveTest do
     end
   end
 
+  describe "the type" do
+    @uc_id "UCHnyfMqiRRG1u-2MsSQLbXA"
+
+    setup do
+      stub(YtDlpRunnerMock, :run, fn _, :get_source_details, _, _, _ ->
+        Jason.encode(%{
+          playlist_id: @uc_id,
+          playlist_title: "Woodworking Weekly - Videos",
+          playlist_channel: "Woodworking Weekly",
+          playlist_channel_id: @uc_id
+        })
+      end)
+
+      source =
+        source_fixture(
+          custom_name: "My woodworking",
+          original_url: "https://www.youtube.com/@woodworkingweekly",
+          collection_type: :playlist,
+          collection_id: @uc_id,
+          collection_name: "Woodworking Weekly - Videos"
+        )
+
+      %{source: source}
+    end
+
+    test "can be corrected, and the name you gave stays", %{conn: conn, source: source} do
+      {:ok, view, _html} = live(conn, ~p"/sources/#{source}/edit")
+      assert has_element?(view, "#source_collection_type option[value=playlist][selected]")
+
+      html = view |> form("#source-form", source: %{collection_type: "channel"}) |> render_submit()
+      assert html =~ "Source saved."
+
+      source = Repo.reload!(source)
+      assert source.collection_type == :channel
+      assert source.collection_id == @uc_id
+      assert source.collection_name == "Woodworking Weekly"
+      assert source.custom_name == "My woodworking"
+    end
+
+    test "is worked out again for a new link", %{conn: conn, source: source} do
+      {:ok, view, _html} = live(conn, ~p"/sources/#{source}/edit")
+
+      view |> form("#source-form", source: %{original_url: "@someoneelse"}) |> render_submit()
+      assert Repo.reload!(source).collection_type == :channel
+    end
+
+    test "saving something else doesn't look anything up", %{conn: conn, source: source} do
+      stub(YtDlpRunnerMock, :run, fn _, _, _, _, _ -> flunk("looked it up") end)
+      {:ok, view, _html} = live(conn, ~p"/sources/#{source}/edit")
+
+      assert view |> form("#source-form", source: %{custom_name: "Wood"}) |> render_submit() =~ "Source saved."
+      assert Repo.reload!(source).collection_type == :playlist
+    end
+
+    test "isn't offered for a link to a playlist", %{conn: conn} do
+      source = source_fixture(original_url: "https://www.youtube.com/playlist?list=PL123", collection_type: :playlist)
+      {:ok, view, _html} = live(conn, ~p"/sources/#{source}/edit")
+
+      refute has_element?(view, "#source_collection_type")
+    end
+  end
+
   describe "save model" do
     test "a change brings up the save bar and saving keeps you on the page", %{conn: conn, source: source} do
       {:ok, view, _html} = live(conn, ~p"/sources/#{source}/edit")
