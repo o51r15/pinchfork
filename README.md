@@ -159,6 +159,10 @@ The [wiki](https://github.com/o51r15/pinchfork/wiki) has the rest, including not
 
 Moving an existing Pinchflat library over isn't possible yet: Pinchfork starts with an empty one.
 
+## Development
+
+Fixes and new features go into the `:dev` image first and come out in the next release. [Development](https://github.com/o51r15/pinchfork/wiki/Development) on the wiki lists what's in `:dev` that isn't in a release yet, and how to try it.
+
 ## Help and bug reports
 
 - Something broken, or an idea? [Open an issue](https://github.com/o51r15/pinchfork/issues). System › Status has a button that copies the details to include.
