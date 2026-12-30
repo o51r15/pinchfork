@@ -50,6 +50,19 @@ defmodule Pinchflat.YtDlp.ErrorText do
     Enum.find_value(@explanations, general, fn {pattern, text} -> if message =~ pattern, do: text end)
   end
 
+  # YouTube turning down this internet address for a while, whatever the video. In yt-dlp's words:
+  # "Sign in to confirm you're not a bot", "This content isn't available, try again later. The
+  # current session has been rate-limited", "HTTP Error 429" and "requiring a captcha challenge".
+  @temporary_block ~r/confirm you.{1,3}re not a bot|try again later|rate.?limited|HTTP Error 429|too many requests|captcha challenge/i
+
+  @doc """
+  Whether a yt-dlp message says YouTube is refusing requests for now, which passes by itself.
+  Only looks at the error: a warning like that can come before an error that does count.
+
+  Returns boolean()
+  """
+  def temporary_block?(message), do: relevant_part(to_string(message)) =~ @temporary_block
+
   # Warnings about retries come before the error that counts
   defp relevant_part(message) do
     case Regex.scan(~r/ERROR:.*/s, message) do

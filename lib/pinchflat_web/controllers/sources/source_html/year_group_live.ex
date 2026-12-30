@@ -732,11 +732,12 @@ defmodule PinchflatWeb.Sources.YearGroupLive do
       item.prevent_download && item.download_prevented_reason == "retention" ->
         :removed
 
+      # Before the next one: a video that failed for good is also turned off
+      item.error_type == "permanent" or item.download_prevented_reason == "permanent_error" ->
+        :failed
+
       item.prevent_download ->
         :prevented
-
-      item.error_type == "permanent" ->
-        :failed
 
       item.error_type == "transient" ->
         :retrying

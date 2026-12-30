@@ -134,17 +134,37 @@ defmodule Pinchflat.Downloading.MediaDownloadWorkerTest do
       end)
     end
 
-    test "does not set the job to retryable if youtube thinks you're a bot", %{media_item: media_item} do
+    test "tries again in an hour or more if youtube thinks you're a bot", %{media_item: media_item} do
       expect(YtDlpRunnerMock, :run, 2, fn
         _url, :get_downloadable_status, _opts, _ot, _addl -> {:ok, "{}"}
         _url, :download, _opts, _ot, _addl -> {:error, "Sign in to confirm you're not a bot", 1}
       end)
 
-      Oban.Testing.with_testing_mode(:inline, fn ->
-        {:ok, job} = Oban.insert(MediaDownloadWorker.new(%{id: media_item.id, quality_upgrade?: true}))
+      # Through the real queue: the inline testing mode leaves out the wait
+      {:ok, job} = Oban.insert(MediaDownloadWorker.new(%{id: media_item.id}))
+      assert %{failure: 1} = Oban.drain_queue(queue: :media_fetching)
 
-        assert job.state == "completed"
+      job = Repo.reload!(job)
+      assert job.state == "retryable"
+      assert DateTime.diff(job.scheduled_at, DateTime.utc_now(), :minute) in 59..75
+
+      media_item = Repo.reload!(media_item)
+      assert media_item.error_type == "transient"
+      refute media_item.prevent_download
+    end
+
+    test "other errors are tried again soon", %{media_item: media_item} do
+      expect(YtDlpRunnerMock, :run, 2, fn
+        _url, :get_downloadable_status, _opts, _ot, _addl -> {:ok, "{}"}
+        _url, :download, _opts, _ot, _addl -> {:error, "HTTP Error 403: Forbidden", 1}
       end)
+
+      {:ok, job} = Oban.insert(MediaDownloadWorker.new(%{id: media_item.id}))
+      assert %{failure: 1} = Oban.drain_queue(queue: :media_fetching)
+
+      job = Repo.reload!(job)
+      assert job.state == "retryable"
+      assert DateTime.diff(job.scheduled_at, DateTime.utc_now(), :minute) < 5
     end
 
     test "does not set the job to retryable you aren't a member", %{media_item: media_item} do
@@ -445,6 +465,45 @@ defmodule Pinchflat.Downloading.MediaDownloadWorkerTest do
   # MediaDownloaderTest "when testing cookie retries" — not duplicated here.
   # ──────────────────────────────────────────────────────────────────────────
 
+  describe "action_on_error/2 — YouTube refusing requests for now" do
+    test "is tried again, whatever permanent failure it sounds like", %{media_item: media_item} do
+      messages = [
+        "ERROR: [youtube] abc: Sign in to confirm you’re not a bot. Use --cookies-from-browser or --cookies",
+        "ERROR: [youtube] abc: Video unavailable. This content isn't available, try again later. The current session " <>
+          "has been rate-limited by YouTube for up to an hour.",
+        "ERROR: [youtube] abc: This video is not available. YouTube is requiring a captcha challenge before playback",
+        "ERROR: unable to download video data: HTTP Error 429: Too Many Requests"
+      ]
+
+      for message <- messages do
+        stub(YtDlpRunnerMock, :run, fn
+          _url, :get_downloadable_status, _opts, _ot, _addl -> {:ok, "{}"}
+          _url, :download, _opts, _ot, _addl -> {:error, message, 1}
+        end)
+
+        assert {:error, :youtube_blocked} = perform_job(MediaDownloadWorker, %{id: media_item.id})
+
+        reloaded = Repo.reload!(media_item)
+        assert reloaded.error_type == "transient", message
+        refute reloaded.prevent_download, message
+        assert reloaded.last_error == message
+      end
+    end
+
+    test "a warning about it doesn't hide a real permanent failure", %{media_item: media_item} do
+      message =
+        "WARNING: [youtube] HTTP Error 429: Too Many Requests. Retrying (1/3)...\nERROR: [youtube] abc: Private video"
+
+      stub(YtDlpRunnerMock, :run, fn
+        _url, :get_downloadable_status, _opts, _ot, _addl -> {:ok, "{}"}
+        _url, :download, _opts, _ot, _addl -> {:error, message, 1}
+      end)
+
+      assert {:ok, :non_retry} = perform_job(MediaDownloadWorker, %{id: media_item.id})
+      assert Repo.reload!(media_item).error_type == "permanent"
+    end
+  end
+
   describe "action_on_error/2 — permanent failure string classification" do
     test "each permanent failure string sets error_type permanent and prevents re-download",
          %{media_item: media_item} do
@@ -454,7 +513,7 @@ defmodule Pinchflat.Downloading.MediaDownloadWorkerTest do
         "This video has been removed",
         "This video is not available",
         # Auth / age-gated
-        "Sign in to confirm",
+        "Sign in to confirm your age",
         "age-restricted",
         "requires payment",
         # Members / premium (members-only errors are skipped, not failed, when the source

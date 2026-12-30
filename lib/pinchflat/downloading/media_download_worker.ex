@@ -14,6 +14,7 @@ defmodule Pinchflat.Downloading.MediaDownloadWorker do
   alias Pinchflat.Repo
   alias Pinchflat.Media
   alias Pinchflat.Health.Monitor
+  alias Pinchflat.YtDlp.ErrorText
   alias Pinchflat.Media.FileSyncing
   alias Pinchflat.Downloading.MediaDownloader
   alias Pinchflat.Downloading.StagingCleaner
@@ -24,6 +25,17 @@ defmodule Pinchflat.Downloading.MediaDownloadWorker do
   # 4-hour timeout prevents infinite fragment retries from pinning a worker slot forever.
   @impl Oban.Worker
   def timeout(_job), do: :timer.hours(4)
+
+  # YouTube's blocks last up to an hour or so. The usual first retries come within seconds, which
+  # wouldn't get through and only keeps the block going.
+  @blocked_wait_seconds 60 * 60
+
+  @impl Oban.Worker
+  def backoff(%Oban.Job{unsaved_error: %{reason: %Oban.PerformError{reason: {:error, :youtube_blocked}}}} = job) do
+    max(@blocked_wait_seconds, Oban.Worker.backoff(job)) + :rand.uniform(10 * 60)
+  end
+
+  def backoff(job), do: Oban.Worker.backoff(job)
 
   @doc """
   Starts the media_item media download worker and creates a task for the media_item.
@@ -207,6 +219,19 @@ defmodule Pinchflat.Downloading.MediaDownloadWorker do
 
         {:error, :download_failed}
 
+      # YouTube is refusing this address for now, which says nothing about the video. Checked
+      # BEFORE permanent_failure_strings, which has "Sign in to confirm" (your age) and "Video
+      # unavailable" in it, and those are part of these messages too.
+      ErrorText.temporary_block?(message_str) ->
+        Logger.error("yt-dlp download failed: YouTube is refusing requests for now (will retry): #{inspect(message)}")
+
+        Media.update_media_item(media_item, %{
+          error_type: "transient",
+          last_error: message_str
+        })
+
+        {:error, :youtube_blocked}
+
       # Members-only, and this source doesn't download members-only videos: it was never
       # wanted, so it's skipped (like one marked members-only at index time), not failed.
       # Indexing can't always tell members-only videos apart, so this is where they surface.
@@ -271,9 +296,9 @@ defmodule Pinchflat.Downloading.MediaDownloadWorker do
   # PO Token error markers. The GVS-token warning yt-dlp emits is:
   #   "<client> client https formats require a GVS PO Token which was not provided"
   # We match the stable, distinctive fragments. NOTE: deliberately does NOT include the
-  # "Sign in to confirm you're not a bot" string — that one is the bot-check (a different,
-  # genuinely permanent condition already covered by permanent_failure_strings via "Sign in
-  # to confirm"), and the sidecar does NOT reliably fix it. Keep these two concerns separate.
+  # "Sign in to confirm you're not a bot" string — that one is the bot-check, which has its own
+  # branch (ErrorText.temporary_block?/1), and the sidecar does NOT reliably fix it. Keep these
+  # two concerns separate.
   defp po_token_error_strings do
     [
       "PO Token",

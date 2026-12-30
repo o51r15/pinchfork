@@ -44,6 +44,29 @@ defmodule PinchflatWeb.Sources.YearGroupLiveTest do
     assert has_element?(view, "#page-size-2024 option[value=\"all\"]")
   end
 
+  test "a video that failed for good says Failed, not Turned off", %{conn: conn} do
+    source = source_fixture()
+
+    item =
+      media_item_fixture(
+        source_id: source.id,
+        media_filepath: nil,
+        uploaded_at: ~U[2024-05-01 00:00:00Z],
+        prevent_download: true,
+        download_prevented_reason: "permanent_error",
+        error_type: "permanent",
+        last_error: "ERROR: [youtube] abc: Private video"
+      )
+
+    {:ok, _view, html} = open(conn, source)
+    assert html =~ "Failed"
+    refute html =~ "Turned off"
+
+    Repo.update!(Ecto.Changeset.change(item, download_prevented_reason: "manual", error_type: nil))
+    {:ok, _view, html} = open(conn, source)
+    assert html =~ "Turned off"
+  end
+
   describe "with nothing to list" do
     test "says it hasn't looked yet", %{conn: conn} do
       {:ok, _view, html} = open(conn, source_fixture())
