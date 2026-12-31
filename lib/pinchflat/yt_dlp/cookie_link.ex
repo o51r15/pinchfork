@@ -29,13 +29,18 @@ defmodule Pinchflat.YtDlp.CookieLink do
   @doc """
   The link as it is now.
 
-  Returns nil | %{last_sync_at: DateTime.t() | nil, signed_in: boolean() | nil, version: binary() | nil}.
+  Returns nil | %{last_sync_at: DateTime.t() | nil, signed_in: boolean() | nil, version: binary() | nil, account: binary() | nil}.
   `last_sync_at` is nil until the extension has been in touch.
   """
   def status do
     case Settings.record().cookie_link do
       %{"key_hash" => _} = link ->
-        %{last_sync_at: parse_time(link["last_sync_at"]), signed_in: link["signed_in"], version: link["version"]}
+        %{
+          last_sync_at: parse_time(link["last_sync_at"]),
+          signed_in: link["signed_in"],
+          version: link["version"],
+          account: link["account"]
+        }
 
       _ ->
         nil
@@ -60,6 +65,16 @@ defmodule Pinchflat.YtDlp.CookieLink do
   def unlink, do: save(nil)
 
   @doc """
+  For when cookies.txt is replaced or removed by hand: they're no longer the extension's account's.
+  """
+  def forget_account do
+    case Settings.record().cookie_link do
+      %{"account" => _} = link -> link |> Map.delete("account") |> save()
+      _ -> :ok
+    end
+  end
+
+  @doc """
   Takes in what the extension sent. Being signed out is worth knowing, but doesn't replace cookies
   that may still work.
 
@@ -78,10 +93,16 @@ defmodule Pinchflat.YtDlp.CookieLink do
       true ->
         with {:ok, cookies} <- check_cookies(payload["cookies"]) do
           write!(cookies)
-          record(link, payload, true)
+          # When signed out, the cookies here are still the last account's
+          link |> Map.put("account", account(payload["account"])) |> record(payload, true)
         end
     end
   end
+
+  @doc """
+  Whether this is the linked extension's key.
+  """
+  def linked?(key), do: valid_key?(Settings.record().cookie_link, key)
 
   defp valid_key?(%{"key_hash" => key_hash}, key) when is_binary(key),
     do: Plug.Crypto.secure_compare(key_hash, hash(key))
@@ -89,6 +110,19 @@ defmodule Pinchflat.YtDlp.CookieLink do
   defp valid_key?(_link, _key), do: false
 
   defp hash(key), do: :sha256 |> :crypto.hash(key) |> Base.encode16(case: :lower)
+
+  # "name@gmail.com · @channel", as far as the extension could find out
+  defp account(%{} = account) do
+    [account["email"], account["channel"]]
+    |> Enum.filter(&(is_binary(&1) and &1 != ""))
+    |> Enum.map_join(" · ", &String.slice(&1, 0, 200))
+    |> case do
+      "" -> nil
+      text -> text
+    end
+  end
+
+  defp account(_), do: nil
 
   defp record(link, payload, signed_in) do
     save(

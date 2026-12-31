@@ -80,6 +80,30 @@ defmodule PinchflatWeb.Cookies.CookieControllerTest do
     end
   end
 
+  describe "testing the cookies from the extension" do
+    @describetag :unauthenticated
+
+    defp test_cookies(conn, key),
+      do: conn |> put_req_header("authorization", "Bearer #{key}") |> post(~p"/api/cookies/test")
+
+    test "says whether YouTube accepts them", %{conn: conn} do
+      key = CookieLink.create_key()
+      File.write!(CookieLink.cookies_path(), ".youtube.com\tTRUE\t/\tTRUE\t0\tLOGIN_INFO\tx\n")
+
+      expect(HTTPClientMock, :get, fn _url, _headers, _opts -> {:ok, ~s("LOGGED_IN":true)} end)
+      assert %{"works" => true, "text" => "YouTube accepts" <> _} = conn |> test_cookies(key) |> json_response(200)
+
+      expect(HTTPClientMock, :get, fn _url, _headers, _opts -> {:ok, ~s("LOGGED_IN":false)} end)
+      assert %{"works" => false} = conn |> test_cookies(key) |> json_response(200)
+    end
+
+    test "needs the key, and doesn't ask YouTube without it", %{conn: conn} do
+      CookieLink.create_key()
+      assert conn |> test_cookies("nope") |> json_response(401)
+      assert conn |> post(~p"/api/cookies/test") |> json_response(401)
+    end
+  end
+
   test "cookies and keys stay out of the log" do
     filtered = Phoenix.Logger.filter_values(%{"cookies" => [%{"value" => "x"}], "youtube_api_key" => "y", "url" => "z"})
     assert filtered == %{"cookies" => "[FILTERED]", "youtube_api_key" => "[FILTERED]", "url" => "z"}

@@ -126,6 +126,7 @@ defmodule PinchflatWeb.Router do
     get "/healthcheck", HealthController, :check, log: false
     # The browser extension has a key of its own, which the controller checks
     post "/api/cookies", Cookies.CookieController, :update
+    post "/api/cookies/test", Cookies.CookieController, :test
   end
 
   scope "/dev" do

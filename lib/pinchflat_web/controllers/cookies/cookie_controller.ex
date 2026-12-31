@@ -2,6 +2,7 @@ defmodule PinchflatWeb.Cookies.CookieController do
   use PinchflatWeb, :controller
 
   alias Pinchflat.YtDlp.CookieLink
+  alias Pinchflat.YtDlp.CookieCheck
   alias Pinchflat.YtDlp.CookieExtension
 
   @salt "cookie extension address"
@@ -30,16 +31,29 @@ defmodule PinchflatWeb.Cookies.CookieController do
   Where the extension sends the cookies. It isn't signed in to Pinchfork; its key is checked instead.
   """
   def update(conn, params) do
-    key =
-      case get_req_header(conn, "authorization") do
-        ["Bearer " <> key] -> key
-        _ -> nil
-      end
-
-    case CookieLink.receive(key, params) do
+    case CookieLink.receive(key(conn), params) do
       :ok -> json(conn, %{ok: true, version: CookieExtension.version()})
       {:error, :unauthorized} -> conn |> put_status(:unauthorized) |> json(%{error: "unlinked"})
       {:error, :invalid} -> conn |> put_status(:unprocessable_entity) |> json(%{error: "no usable YouTube cookies"})
+    end
+  end
+
+  @doc """
+  The extension's Test button: asks YouTube whether the cookies Pinchfork has still work.
+  """
+  def test(conn, _params) do
+    if CookieLink.linked?(key(conn)) do
+      {result, text} = CookieCheck.describe(CookieCheck.run())
+      json(conn, %{works: result == :ok, text: text})
+    else
+      conn |> put_status(:unauthorized) |> json(%{error: "unlinked"})
+    end
+  end
+
+  defp key(conn) do
+    case get_req_header(conn, "authorization") do
+      ["Bearer " <> key] -> key
+      _ -> nil
     end
   end
 

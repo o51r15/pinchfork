@@ -54,7 +54,26 @@ defmodule Pinchflat.YtDlp.CookieLinkTest do
 
   test "keeps the key itself out of the database", %{key: key} do
     refute inspect(Settings.record().cookie_link) =~ key
-    assert CookieLink.status() == %{last_sync_at: nil, signed_in: nil, version: nil}
+    assert CookieLink.status() == %{last_sync_at: nil, signed_in: nil, version: nil, account: nil}
+  end
+
+  test "remembers whose cookies they are, for as long as they're kept", %{key: key} do
+    from = fn account -> [cookie()] |> payload() |> Map.put("account", account) end
+
+    CookieLink.receive(key, from.(%{"email" => "me@example.com", "channel" => "@me"}))
+    assert CookieLink.status().account == "me@example.com · @me"
+
+    CookieLink.receive(key, %{"signed_in" => false, "account" => nil})
+    assert CookieLink.status().account == "me@example.com · @me"
+
+    CookieLink.receive(key, from.(%{"email" => nil, "channel" => "@other"}))
+    assert CookieLink.status().account == "@other"
+
+    # Someone else's cookies must never be shown under the last name
+    for unknown <- [nil, %{}, %{"email" => 1}, "text"] do
+      CookieLink.receive(key, from.(unknown))
+      assert CookieLink.status().account == nil
+    end
   end
 
   test "only takes the current key", %{path: path, key: old_key} do

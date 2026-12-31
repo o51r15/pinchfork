@@ -79,7 +79,16 @@ config :logger, :default_formatter,
 
 # Use Jason for JSON parsing in Phoenix
 # Never in the log, whatever its level. Anything with one of these in its name counts.
-config :phoenix, :filter_parameters, ["password", "token", "secret", "cookies", "api_key", "apprise_server", "pushover"]
+config :phoenix, :filter_parameters, [
+  "password",
+  "token",
+  "secret",
+  "cookies",
+  "account",
+  "api_key",
+  "apprise_server",
+  "pushover"
+]
 
 config :phoenix, :json_library, Jason
 

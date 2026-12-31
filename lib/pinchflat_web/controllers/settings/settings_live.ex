@@ -21,6 +21,7 @@ defmodule PinchflatWeb.Settings.SettingsLive do
   alias Pinchflat.YtDlp.PoTokenServer
   alias PinchflatWeb.Sources.SourceHTML
   alias Pinchflat.Lifecycle.Notifications.Notifier
+  alias Pinchflat.YtDlp.CookieCheck
   alias Pinchflat.YtDlp.CookieLink
   alias Pinchflat.YtDlp.CookieExtension
   alias PinchflatWeb.Cookies.CookieController
@@ -82,6 +83,7 @@ defmodule PinchflatWeb.Settings.SettingsLive do
      socket
      |> assign(
        api_key_test: nil,
+       cookie_test: nil,
        po_status: :checking,
        po_test: nil,
        notify_test: nil,
@@ -260,13 +262,19 @@ defmodule PinchflatWeb.Settings.SettingsLive do
      |> put_flash(:info, "Unlinked. You can remove the extension from your browser too.")}
   end
 
+  def handle_event("test_cookies", _params, socket) do
+    {:noreply, socket |> assign(cookie_test: :testing) |> start_async(:cookie_test, &CookieCheck.run/0)}
+  end
+
   def handle_event("cookies_selected", _params, socket), do: {:noreply, socket}
 
   def handle_event("remove_cookies", _params, socket) do
     # Left as an empty file rather than deleted: the app recreates a blank one on boot anyway
     File.write(cookies_path(), "")
+    CookieLink.forget_account()
 
-    {:noreply, socket |> assign(cookies: cookie_status()) |> put_flash(:info, "Cookies file removed.")}
+    {:noreply,
+     socket |> assign(cookies: cookie_status(), cookie_test: nil) |> put_flash(:info, "Cookies file removed.")}
   end
 
   def handle_event("test_po_server", _params, socket) do
@@ -376,6 +384,8 @@ defmodule PinchflatWeb.Settings.SettingsLive do
         {:ok, FilesystemUtils.cp_p!(path, cookies_path())}
       end)
 
+      CookieLink.forget_account()
+
       status = cookie_status()
 
       socket =
@@ -388,7 +398,7 @@ defmodule PinchflatWeb.Settings.SettingsLive do
               "Saved, but the file has no youtube.com cookies. Export it while signed in to YouTube."
             )
 
-      {:noreply, assign(socket, cookies: status)}
+      {:noreply, assign(socket, cookies: status, cookie_test: nil)}
     else
       {:noreply, socket}
     end
@@ -406,7 +416,7 @@ defmodule PinchflatWeb.Settings.SettingsLive do
 
   @impl true
   def handle_info(:cookie_link_changed, socket) do
-    {:noreply, assign(socket, cookie_link: CookieLink.status(), cookies: cookie_status())}
+    {:noreply, assign(socket, cookie_link: CookieLink.status(), cookies: cookie_status(), cookie_test: nil)}
   end
 
   @impl true
@@ -423,6 +433,10 @@ defmodule PinchflatWeb.Settings.SettingsLive do
 
   def handle_async(:api_key_test, {:ok, {:error, reason}}, socket) do
     {:noreply, assign(socket, api_key_test: {:error, to_string(reason)})}
+  end
+
+  def handle_async(:cookie_test, {:ok, result}, socket) do
+    {:noreply, assign(socket, cookie_test: CookieCheck.describe(result))}
   end
 
   def handle_async(:notify_test, {:ok, {:ok, _output}}, socket) do
@@ -449,12 +463,13 @@ defmodule PinchflatWeb.Settings.SettingsLive do
     {:noreply, update(socket, :event_tests, &Map.put(&1, event, {:error, "The test didn't finish. Try again."}))}
   end
 
-  def handle_async(name, {:exit, _reason}, socket) when name in [:po_test, :api_key_test, :notify_test] do
+  def handle_async(name, {:exit, _reason}, socket) when name in [:po_test, :api_key_test, :cookie_test, :notify_test] do
     {:noreply, assign(socket, [{test_assign(name), {:error, "The test didn't finish. Try again."}}])}
   end
 
   defp test_assign(:po_test), do: :po_test
   defp test_assign(:api_key_test), do: :api_key_test
+  defp test_assign(:cookie_test), do: :cookie_test
   defp test_assign(:notify_test), do: :notify_test
 
   defp inspect_reason(reason) when is_binary(reason), do: String.slice(reason, 0, 300)
@@ -767,6 +782,22 @@ defmodule PinchflatWeb.Settings.SettingsLive do
           Auto import is on, so the extension replaces this file. Unlink it to use your own.
         </p>
         <p :for={err <- upload_problems(@uploads.cookies)} class="mt-2 text-sm text-bad">{err}</p>
+      </.settings_row>
+      <.settings_row
+        label="Do they work?"
+        help="Asks YouTube whether it accepts the cookies Pinchfork has now, whichever way they were imported."
+      >
+        <div class="flex flex-wrap items-center gap-2" id="cookie-test">
+          <button
+            type="button"
+            phx-click="test_cookies"
+            disabled={@cookie_test == :testing}
+            class={[small_button(), "disabled:opacity-60"]}
+          >
+            <.icon name="hero-play-mini" class="h-4 w-4" /> Test cookies
+          </button>
+          <.test_result result={@cookie_test} />
+        </div>
       </.settings_row>
     </.card>
 
@@ -1208,6 +1239,9 @@ defmodule PinchflatWeb.Settings.SettingsLive do
           <.status_chip :if={not @working?}>Waiting for the extension</.status_chip>
           <span :if={@working?} class="text-xs text-muted">Last heard from {ago(@link.last_sync_at)}</span>
         </div>
+        <p :if={@working? and @link.account} class="mb-2.5 break-words text-[13px] text-muted" id="cookie-account">
+          Cookies from <span class="font-medium text-fg">{@link.account}</span>
+        </p>
         <p :if={@working? and not @link.signed_in} class="mb-2.5 text-[13px] text-warn">
           That browser isn't signed in to YouTube. Sign in there and this updates by itself. Until then, the cookies Pinchfork has stay as they are.
         </p>
@@ -1235,7 +1269,7 @@ defmodule PinchflatWeb.Settings.SettingsLive do
           Version {@newest} of the extension is out. <.link
             href={@extension_link}
             class="font-medium text-accent hover:underline"
-          >Download it</.link>, and replace the old one the same way you installed it.
+          >Download it</.link>, unzip it over the old folder, and press the reload arrow on the extension in <code class="font-mono">chrome://extensions</code>.
         </p>
 
         <ol :if={not @working?} class="mt-3 list-decimal space-y-1 pl-5 text-[13px] leading-5 text-fg">

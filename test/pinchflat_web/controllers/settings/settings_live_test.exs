@@ -175,6 +175,32 @@ defmodule PinchflatWeb.Settings.SettingsLiveTest do
     end
   end
 
+  describe "testing the cookies" do
+    setup do
+      path = Pinchflat.YtDlp.CookieLink.cookies_path()
+      File.mkdir_p!(Path.dirname(path))
+      on_exit(fn -> File.rm(path) end)
+      %{path: path}
+    end
+
+    test "says whether YouTube accepts them, until they change", %{conn: conn, path: path} do
+      File.write!(path, ".youtube.com\tTRUE\t/\tTRUE\t0\tLOGIN_INFO\tx\n")
+      expect(HTTPClientMock, :get, fn _url, _headers, _opts -> {:ok, ~s("LOGGED_IN":true)} end)
+
+      {:ok, view, _html} = live(conn, ~p"/settings/youtube")
+      view |> element("button", "Test cookies") |> render_click()
+      render_async(view, 10_000)
+      assert has_element?(view, "#cookie-test", "YouTube accepts these cookies")
+
+      view |> element("button", "Remove") |> render_click()
+      refute has_element?(view, "#cookie-test", "YouTube accepts these cookies")
+
+      view |> element("button", "Test cookies") |> render_click()
+      render_async(view, 10_000)
+      assert has_element?(view, "#cookie-test", "no YouTube cookies to test")
+    end
+  end
+
   describe "PO token server" do
     test "reports the sidecar status after the page loads", %{conn: conn} do
       {:ok, view, _html} = live(conn, ~p"/settings/youtube")
@@ -457,6 +483,19 @@ defmodule PinchflatWeb.Settings.SettingsLiveTest do
       view |> element("#auto-import button", "Unlink") |> render_click()
       assert render(view) =~ "Load unpacked"
       assert CookieLink.receive(key, %{"signed_in" => false}) == {:error, :unauthorized}
+    end
+
+    test "shows whose cookies they are, until the file is removed by hand", %{conn: conn} do
+      cookie = %{"domain" => ".youtube.com", "path" => "/", "name" => "LOGIN_INFO", "value" => "x"}
+      account = %{"email" => "me@example.com", "channel" => "@me"}
+      CookieLink.receive(CookieLink.create_key(), %{"signed_in" => true, "cookies" => [cookie], "account" => account})
+
+      {:ok, view, _html} = live(conn, ~p"/settings/youtube")
+      assert has_element?(view, "#cookie-account", "me@example.com · @me")
+
+      view |> element("button", "Remove") |> render_click()
+      render(view)
+      refute has_element?(view, "#cookie-account")
     end
 
     test "the update button is only there in the browser that has the extension", %{conn: conn} do

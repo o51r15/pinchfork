@@ -10,8 +10,15 @@ const TEXTS = {
 
 const status = document.getElementById('status')
 const button = document.getElementById('sync')
+const testButton = document.getElementById('test')
+const accountLine = document.getElementById('account')
+const result = document.getElementById('result')
 
-const show = ({ state, at, newest } = {}) => {
+const show = ({ state, at, newest, account } = {}) => {
+  const from = [account?.email, account?.channel].filter(Boolean).join(' · ')
+  accountLine.hidden = !from
+  accountLine.querySelector('strong').textContent = from
+
   const version = chrome.runtime.getManifest().version
   const time = at ? ` Last update: ${new Date(at).toLocaleString()}.` : ''
   const update =
@@ -29,8 +36,30 @@ fetch(chrome.runtime.getURL('config.json'))
     ({ address }) => (document.getElementById('address').textContent = `Sends only to ${address}`)
   )
 
-button.addEventListener('click', async () => {
-  button.disabled = true
-  show(await chrome.runtime.sendMessage('sync'))
-  button.disabled = false
-})
+const busy = async (work) => {
+  button.disabled = testButton.disabled = true
+  result.textContent = ''
+  try {
+    await work()
+  } catch {
+    result.textContent = "✗ That didn't work. Try again."
+  }
+  button.disabled = testButton.disabled = false
+}
+
+button.addEventListener('click', () =>
+  busy(async () => show(await chrome.runtime.sendMessage('sync')))
+)
+
+testButton.addEventListener('click', () =>
+  busy(async () => {
+    result.textContent = 'Testing…'
+    const answer = await chrome.runtime.sendMessage('test')
+    show(answer.status)
+
+    // When they couldn't be sent, the text above says why
+    if (answer.status.state !== 'ok') result.textContent = ''
+    else if (!answer.result) result.textContent = "✗ Pinchfork couldn't run the test. Try again."
+    else result.textContent = `${answer.result.works ? '✓' : '✗'} ${answer.result.text}`
+  })
+)

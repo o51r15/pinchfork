@@ -21,6 +21,9 @@
       p {
         margin: 0 0 12px;
       }
+      strong {
+        overflow-wrap: anywhere;
+      }
       small {
         display: block;
         margin-top: 12px;
@@ -37,6 +40,19 @@
         font-weight: 600;
         cursor: pointer;
       }
+      #test {
+        margin-left: 6px;
+        background: transparent;
+        box-shadow: inset 0 0 0 1px #0f766e;
+        color: inherit;
+      }
+      #result:empty {
+        display: none;
+      }
+      #result {
+        margin: 12px 0 0;
+        font-weight: 600;
+      }
       button:disabled {
         opacity: 0.6;
       }
@@ -45,7 +61,10 @@
   <body>
     <h1>Pinchfork Cookies</h1>
     <p id="status" role="status">Checking…</p>
+    <p id="account" hidden>Cookies from <strong></strong></p>
     <button id="sync" type="button">Update now</button>
+    <button id="test" type="button">Test</button>
+    <p id="result" role="status"></p>
     <small id="address"></small>
     <script src="popup.js"></script>
   </body>
