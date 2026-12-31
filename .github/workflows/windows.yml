@@ -3,10 +3,10 @@ name: Build for Windows
 # Compiles, tests and builds a release on Windows. It publishes nothing.
 on:
   push:
-    # Every branch, so a change is known to work on Windows before it goes to next
+    # Not on every push: it takes 15 minutes. It runs once the rest is done, before a release, by
+    # pushing next to the windows branch or with the Run workflow button.
     branches:
-      - '**'
-      - '!dependabot/**'
+      - windows
   workflow_dispatch:
 
 permissions:
