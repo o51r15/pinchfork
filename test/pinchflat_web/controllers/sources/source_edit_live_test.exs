@@ -217,6 +217,7 @@ defmodule PinchflatWeb.Sources.SourceEditLiveTest do
       Pinchflat.Settings.set(youtube_api_key: nil)
       {:ok, view, _html} = live(conn, ~p"/sources/#{Pinchflat.SourcesFixtures.source_fixture()}/edit")
       assert has_element?(view, "#api-key-note a[href='/settings/youtube']", "Add a key")
+      assert has_element?(view, "#api-key-note", "You don't need an API key")
     end
 
     test "says the key is used when there is one", %{conn: conn} do

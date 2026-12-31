@@ -117,14 +117,17 @@ defmodule PinchflatWeb.Settings.SettingsLiveTest do
       assert render_async(view, 10_000) =~ "Key works"
     end
 
-    test "counts the sources that use Fast Indexing", %{conn: conn} do
+    test "says how many sources use Fast Indexing, and through what", %{conn: conn} do
       source_fixture(fast_index: true)
       source_fixture(fast_index: true)
       source_fixture(fast_index: false)
 
       {:ok, _view, html} = live(conn, ~p"/settings/youtube")
+      assert html =~ "Fast Indexing is on for 2 sources, through YouTube&#39;s public feeds, no key needed"
 
-      assert html =~ "Used by Fast Indexing on 2 sources"
+      Settings.set(youtube_api_key: "abc")
+      {:ok, _view, html} = live(conn, ~p"/settings/youtube")
+      assert html =~ "Fast Indexing is on for 2 sources, through your key"
     end
   end
 

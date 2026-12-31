@@ -337,11 +337,7 @@ defmodule PinchflatWeb.Sources.SourceEditLive do
             </SourceOptions.filters_card>
 
             <.card title="Checking for new videos" id="schedule-card" class="scroll-mt-24">
-              <.settings_row
-                label="Fast Indexing"
-                for="source_fast_index"
-                help="Finds new videos within minutes of their upload."
-              >
+              <.settings_row label="Fast Indexing" for="source_fast_index" help="Checks for new videos every 10 minutes.">
                 <:note><SourceFormComponent.api_key_note has_api_key={@has_api_key} /></:note>
                 <.switch field={@form[:fast_index]} />
               </.settings_row>

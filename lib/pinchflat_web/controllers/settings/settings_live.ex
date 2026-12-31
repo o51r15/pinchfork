@@ -623,13 +623,13 @@ defmodule PinchflatWeb.Settings.SettingsLive do
     ~H"""
     <.page_header
       title="YouTube Access"
-      description="How Pinchfork gets past YouTube's limits: an API key for quick checks, a cookies file for restricted videos, and the token server some downloads need."
+      description="How Pinchfork gets past YouTube's limits: cookies for restricted videos, the token server some downloads need, and an optional API key for channels that post a lot."
     />
 
     <.form for={@form} id="settings-form" phx-change="validate" phx-submit="save">
       <.card
         title="YouTube Data API"
-        description="Optional. Fast Indexing finds new videos within minutes and works without a key, but with one it is more reliable."
+        description="Optional, and most people don't need it. Fast Indexing checks for new videos every 10 minutes, with or without a key."
       >
         <:actions>
           <.docs_link href="https://github.com/o51r15/pinchfork/wiki/Generating-a-YouTube-API-key" />
@@ -637,7 +637,7 @@ defmodule PinchflatWeb.Settings.SettingsLive do
         <.settings_row
           label="API key"
           for="setting_youtube_api_key"
-          help="Separate several keys with commas to spread the daily quota. Default: none."
+          help="For channels that post a lot. Each check sees the newest 50 videos with a key, and the newest 15 without one. One key is enough for about 65 sources; separate several with commas."
         >
           <input
             type="text"
@@ -656,7 +656,7 @@ defmodule PinchflatWeb.Settings.SettingsLive do
             </button>
             <.test_result result={@api_key_test} />
             <span class="ml-auto text-xs text-muted">
-              Used by Fast Indexing on {@fast_index_count} {pluralize(@fast_index_count, "source")}
+              {fast_index_text(@fast_index_count, @setting.youtube_api_key)}
             </span>
           </div>
         </.settings_row>
@@ -1396,6 +1396,14 @@ defmodule PinchflatWeb.Settings.SettingsLive do
   defp default_client_help(%{follows_default: n, own_client: own}),
     do:
       "Used by #{n} #{pluralize(n, "source")}. #{own} #{pluralize(own, "source")} chose their own client, which always wins."
+
+  defp fast_index_text(0, _key), do: "No source uses Fast Indexing"
+
+  defp fast_index_text(count, key) do
+    through = if first_api_key(key), do: "your key", else: "YouTube's public feeds, no key needed"
+
+    "Fast Indexing is on for #{count} #{pluralize(count, "source")}, through #{through}"
+  end
 
   defp cookie_status do
     path = cookies_path()

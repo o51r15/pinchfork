@@ -197,7 +197,8 @@ defmodule PinchflatWeb.Setup.SetupLive do
             inputclass="font-mono"
           />
           <p class="mt-1.5 text-xs leading-5 text-muted">
-            Makes finding new videos quickly more reliable. It's free from Google but takes some steps.
+            You can leave this out: Pinchfork finds new videos quickly without a key too. One only helps with channels that
+            post a lot, and you can add it later in Settings. It's free from Google but takes some steps.
             <a href={api_key_guide_url()} target="_blank" rel="noopener" class="text-accent hover:underline">
               How to get one
             </a>

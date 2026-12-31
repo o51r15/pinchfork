@@ -580,7 +580,7 @@ defmodule PinchflatWeb.Sources.SourceFormComponent do
               <div class="max-w-md">
                 <label for="source_fast_index" class="text-sm font-medium text-fg">Fast Indexing</label>
                 <p class="mt-1 text-[13px] leading-5 text-muted">
-                  Finds new videos within minutes of their upload.
+                  Checks for new videos every 10 minutes.
                 </p>
                 <.api_key_note has_api_key={@has_api_key} path={@api_key_path} />
               </div>
@@ -794,9 +794,9 @@ defmodule PinchflatWeb.Sources.SourceFormComponent do
     ~H"""
     <p class="mt-1 text-[13px] leading-5 text-muted" id="api-key-note">
       <%= if @has_api_key do %>
-        Uses your YouTube API key.
+        Uses your YouTube API key, so each check sees the newest 50 videos.
       <% else %>
-        Works without an API key, using YouTube's public feeds. A key makes it more reliable.
+        You don't need an API key. Each check sees the newest 15 videos; a key makes that 50, for channels that post a lot.
         <.link href={@path} target="_blank" class="font-medium text-accent hover:underline">Add a key</.link>
       <% end %>
     </p>
