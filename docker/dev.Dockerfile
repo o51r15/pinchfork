@@ -18,14 +18,17 @@ RUN apt-get update -qq && \
     python3 python3-setuptools python3-wheel python3-dev pipx \
     python3-mutagen locales procps build-essential graphviz zsh unzip
 
-# Install ffmpeg
-RUN export FFMPEG_DOWNLOAD=$(case ${TARGETPLATFORM:-linux/amd64} in \
-    "linux/amd64")   echo "https://github.com/yt-dlp/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-linux64-gpl.tar.xz"   ;; \
-    "linux/arm64")   echo "https://github.com/yt-dlp/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-linuxarm64-gpl.tar.xz" ;; \
+# Install ffmpeg: yt-dlp's builds first, then BtbN's, which ffmpeg.org links to
+RUN export FFMPEG_FILE=$(case ${TARGETPLATFORM:-linux/amd64} in \
+    "linux/amd64")   echo "ffmpeg-master-latest-linux64-gpl.tar.xz"   ;; \
+    "linux/arm64")   echo "ffmpeg-master-latest-linuxarm64-gpl.tar.xz" ;; \
     *)               echo ""        ;; esac) && \
-    curl -fL --retry 8 --retry-delay 20 --retry-all-errors ${FFMPEG_DOWNLOAD} --output /tmp/ffmpeg.tar.xz && \
-    tar -xf /tmp/ffmpeg.tar.xz --strip-components=2 --no-anchored -C /usr/bin/ "ffmpeg" && \
-    tar -xf /tmp/ffmpeg.tar.xz --strip-components=2 --no-anchored -C /usr/bin/ "ffprobe"
+    for BUILDS in yt-dlp BtbN; do \
+      curl -fL --retry 4 --retry-delay 15 --retry-all-errors --output /tmp/ffmpeg.tar.xz \
+        "https://github.com/${BUILDS}/FFmpeg-Builds/releases/download/latest/${FFMPEG_FILE}" && \
+      tar -xf /tmp/ffmpeg.tar.xz --strip-components=2 --no-anchored -C /usr/bin/ "ffmpeg" "ffprobe" && \
+      break; \
+    done
 
 # Install nodejs and Yarn
 RUN curl -fsSL --retry 8 --retry-delay 20 --retry-all-errors https://deb.nodesource.com/setup_20.x -o nodesource_setup.sh && \
