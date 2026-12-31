@@ -28,7 +28,18 @@ defmodule Pinchflat.YtDlp.CookieLinkTest do
     )
   end
 
-  defp payload(cookies), do: %{"signed_in" => true, "version" => "1.0.0", "cookies" => cookies}
+  @me %{"email" => "me@example.com", "channel" => "@me"}
+  @other %{"email" => "other@example.com", "channel" => nil}
+
+  defp payload(cookies, account \\ @me) do
+    %{
+      "signed_in" => true,
+      "version" => "1.0.0",
+      "account" => account,
+      "confirm" => account["email"],
+      "cookies" => cookies
+    }
+  end
 
   test "writes the cookies the way yt-dlp reads them", %{path: path, key: key} do
     cookies = [
@@ -54,25 +65,88 @@ defmodule Pinchflat.YtDlp.CookieLinkTest do
 
   test "keeps the key itself out of the database", %{key: key} do
     refute inspect(Settings.record().cookie_link) =~ key
-    assert CookieLink.status() == %{last_sync_at: nil, signed_in: nil, version: nil, account: nil}
+    assert %{last_sync_at: nil, account: nil, browser_account: nil} = CookieLink.status()
   end
 
-  test "remembers whose cookies they are, for as long as they're kept", %{key: key} do
-    from = fn account -> [cookie()] |> payload() |> Map.put("account", account) end
+  describe "the account" do
+    defp unasked(cookies, account), do: cookies |> payload(account) |> Map.delete("confirm")
 
-    CookieLink.receive(key, from.(%{"email" => "me@example.com", "channel" => "@me"}))
-    assert CookieLink.status().account == "me@example.com · @me"
+    test "takes nothing in until someone agrees to it", %{path: path, key: key} do
+      assert CookieLink.receive(key, unasked([cookie()], @me)) == {:error, :confirm}
+      assert File.read!(path) == "before"
 
-    CookieLink.receive(key, %{"signed_in" => false, "account" => nil})
-    assert CookieLink.status().account == "me@example.com · @me"
+      assert %{account: nil, browser_account: "me@example.com · @me", browser_email: "me@example.com"} =
+               CookieLink.status()
 
-    CookieLink.receive(key, from.(%{"email" => nil, "channel" => "@other"}))
-    assert CookieLink.status().account == "@other"
+      # Agreeing to one account is no yes to another
+      assert CookieLink.receive(key, %{payload([cookie()], @other) | "confirm" => "me@example.com"}) ==
+               {:error, :confirm}
 
-    # Someone else's cookies must never be shown under the last name
-    for unknown <- [nil, %{}, %{"email" => 1}, "text"] do
-      CookieLink.receive(key, from.(unknown))
-      assert CookieLink.status().account == nil
+      assert File.read!(path) == "before"
+
+      assert CookieLink.receive(key, payload([cookie()])) == :ok
+      assert File.read!(path) =~ "LOGIN_INFO"
+      assert %{account: "me@example.com · @me", browser_account: nil} = CookieLink.status()
+    end
+
+    test "stays the same when the browser goes to another one", %{path: path, key: key} do
+      CookieLink.receive(key, payload([cookie()]))
+      kept = File.read!(path)
+
+      assert CookieLink.receive(key, unasked([cookie(%{"value" => "other"})], @other)) == {:error, :other_account}
+      assert File.read!(path) == kept
+      assert %{account: "me@example.com · @me", browser_account: "other@example.com"} = CookieLink.status()
+
+      # Back again: goes on by itself, also from another channel of the same account
+      back = %{"email" => "Me@Example.com", "channel" => "@second"}
+      assert CookieLink.receive(key, unasked([cookie(%{"value" => "newer"})], back)) == :ok
+      assert File.read!(path) =~ "newer"
+      assert %{account: "me@example.com · @second", browser_account: nil} = CookieLink.status()
+    end
+
+    test "changes when someone agrees to switch", %{path: path, key: key} do
+      CookieLink.receive(key, payload([cookie()]))
+      assert CookieLink.receive(key, payload([cookie(%{"value" => "other"})], @other)) == :ok
+      assert File.read!(path) =~ "other"
+      assert CookieLink.status().account == "other@example.com"
+      assert CookieLink.receive(key, unasked([cookie()], @me)) == {:error, :other_account}
+    end
+
+    test "has to be known", %{path: path, key: key} do
+      CookieLink.receive(key, payload([cookie()]))
+      kept = File.read!(path)
+
+      # The last two are what older extensions send
+      for account <- [%{}, %{"email" => 1}, %{"email" => nil, "channel" => "@me"}, "text", nil] do
+        body = [cookie(%{"value" => "x"})] |> payload() |> Map.merge(%{"account" => account, "confirm" => nil})
+        assert CookieLink.receive(key, body) == {:error, :unknown_account}
+      end
+
+      assert File.read!(path) == kept
+      assert CookieLink.status().account == "me@example.com · @me"
+    end
+
+    test "can be asked about without sending the cookies", %{path: path, key: key} do
+      CookieLink.receive(key, payload([cookie()]))
+      kept = File.read!(path)
+
+      assert CookieLink.receive(key, [] |> unasked(@me) |> Map.delete("cookies")) == :ok
+      assert CookieLink.receive(key, [] |> unasked(@other) |> Map.delete("cookies")) == {:error, :other_account}
+      assert File.read!(path) == kept
+    end
+
+    test "stays with a new download, and goes with a file by hand or unlinking", %{key: key} do
+      CookieLink.receive(key, payload([cookie()]))
+      key = CookieLink.create_key()
+      assert CookieLink.receive(key, unasked([cookie()], @other)) == {:error, :other_account}
+      assert CookieLink.receive(key, unasked([cookie()], @me)) == :ok
+
+      CookieLink.forget_account()
+      assert CookieLink.receive(key, unasked([cookie()], @me)) == {:error, :confirm}
+
+      CookieLink.receive(key, payload([cookie()]))
+      CookieLink.unlink()
+      assert CookieLink.receive(CookieLink.create_key(), unasked([cookie()], @me)) == {:error, :confirm}
     end
   end
 

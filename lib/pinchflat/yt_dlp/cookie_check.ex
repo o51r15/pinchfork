@@ -9,11 +9,14 @@ defmodule Pinchflat.YtDlp.CookieCheck do
   alias Pinchflat.YtDlp.CookieLink
 
   @url "https://www.youtube.com/"
+  @accounts_url "https://www.youtube.com/getAccountSwitcherEndpoint"
   @timeout_ms 20_000
   @domains ["youtube.com", ".youtube.com", "www.youtube.com", ".www.youtube.com"]
 
   @doc """
-  Returns :ok | {:error, :no_cookies | :not_accepted | :no_answer}
+  With :ok comes whose cookies they are, or nil when YouTube doesn't say.
+
+  Returns {:ok, binary() | nil} | {:error, :no_cookies | :not_accepted | :no_answer}
   """
   def run do
     case cookie_header() do
@@ -27,7 +30,8 @@ defmodule Pinchflat.YtDlp.CookieCheck do
 
   Returns {:ok, binary()} | {:error, binary()}
   """
-  def describe(:ok), do: {:ok, "YouTube accepts these cookies"}
+  def describe({:ok, nil}), do: {:ok, "YouTube accepts these cookies"}
+  def describe({:ok, email}), do: {:ok, "YouTube accepts these cookies, from #{email}"}
   def describe({:error, :no_cookies}), do: {:error, "There are no YouTube cookies to test yet."}
 
   def describe({:error, :not_accepted}),
@@ -36,17 +40,44 @@ defmodule Pinchflat.YtDlp.CookieCheck do
   def describe({:error, :no_answer}), do: {:error, "YouTube didn't give a clear answer. Try again in a minute."}
 
   defp ask_youtube(header) do
-    with {:ok, page} <- get_page(header),
+    with {:ok, page} <- get_page(@url, header),
          [_, signed_in] <- Regex.run(~r/"LOGGED_IN":\s*(true|false)/, page) do
-      if signed_in == "true", do: :ok, else: {:error, :not_accepted}
+      if signed_in == "true", do: {:ok, email(header)}, else: {:error, :not_accepted}
     else
       _ -> {:error, :no_answer}
     end
   end
 
+  # In the menu for switching accounts, the email is above the channels of its account. Being on one
+  # of those channels marks the account that's in use.
+  defp email(header) do
+    with {:ok, text} <- get_page(@accounts_url, header),
+         {:ok, answer} <- text |> String.replace(~r/\A[^{]*/, "") |> Jason.decode() do
+      answer
+      |> find("accountSectionListRenderer")
+      |> Enum.find(fn section -> true in find(section, "isSelected") end)
+      |> find("email")
+      |> Enum.find_value(fn
+        %{"simpleText" => email} -> email
+        _ -> nil
+      end)
+    else
+      _ -> nil
+    end
+  end
+
+  # Every value under this name, however deep
+  defp find(%{} = map, name) do
+    here = if Map.has_key?(map, name), do: [map[name]], else: []
+    here ++ Enum.flat_map(Map.values(map), &find(&1, name))
+  end
+
+  defp find(list, name) when is_list(list), do: Enum.flat_map(list, &find(&1, name))
+  defp find(_, _name), do: []
+
   # The HTTP client itself would wait forever
-  defp get_page(header) do
-    task = Task.async(fn -> http_client().get(@url, [{"cookie", header}], body_format: :binary) end)
+  defp get_page(url, header) do
+    task = Task.async(fn -> http_client().get(url, [{"cookie", header}], body_format: :binary) end)
 
     case Task.yield(task, @timeout_ms) || Task.shutdown(task, :brutal_kill) do
       {:ok, answer} -> answer

@@ -64,10 +64,20 @@ defmodule PinchflatWeb.Cookies.CookieControllerTest do
 
     test "works with the key, without being signed in to Pinchfork", %{conn: conn} do
       cookie = %{domain: ".youtube.com", path: "/", name: "LOGIN_INFO", value: "x", secure: true, expires: 1}
-      body = %{signed_in: true, version: "1.0.0", cookies: [cookie]}
+      body = %{signed_in: true, version: "1.0.0", account: %{email: "me@example.com"}, cookies: [cookie]}
+      key = CookieLink.create_key()
 
-      conn = send_cookies(conn, CookieLink.create_key(), body)
-      assert json_response(conn, 200) == %{"ok" => true, "version" => CookieExtension.version()}
+      assert %{"error" => "confirm"} = conn |> send_cookies(key, body) |> json_response(409)
+      refute File.exists?(CookieLink.cookies_path())
+
+      answer = conn |> send_cookies(key, Map.put(body, :confirm, "me@example.com")) |> json_response(200)
+      assert answer == %{"ok" => true, "version" => CookieExtension.version(), "account" => "me@example.com"}
+
+      other = put_in(body.account.email, "other@example.com")
+
+      assert %{"error" => "other_account", "account" => "me@example.com"} =
+               conn |> send_cookies(key, other) |> json_response(409)
+
       assert File.read!(CookieLink.cookies_path()) =~ "LOGIN_INFO\tx"
     end
 
@@ -76,7 +86,10 @@ defmodule PinchflatWeb.Cookies.CookieControllerTest do
 
       assert conn |> send_cookies("nope", %{signed_in: false}) |> json_response(401)
       assert conn |> post(~p"/api/cookies", %{}) |> json_response(401)
-      assert conn |> send_cookies(key, %{signed_in: true, cookies: []}) |> json_response(422)
+
+      assert conn
+             |> send_cookies(key, %{signed_in: true, cookies: [], account: %{email: "a@b.c"}, confirm: "a@b.c"})
+             |> json_response(422)
     end
   end
 
@@ -90,7 +103,7 @@ defmodule PinchflatWeb.Cookies.CookieControllerTest do
       key = CookieLink.create_key()
       File.write!(CookieLink.cookies_path(), ".youtube.com\tTRUE\t/\tTRUE\t0\tLOGIN_INFO\tx\n")
 
-      expect(HTTPClientMock, :get, fn _url, _headers, _opts -> {:ok, ~s("LOGGED_IN":true)} end)
+      expect(HTTPClientMock, :get, 2, fn _url, _headers, _opts -> {:ok, ~s("LOGGED_IN":true)} end)
       assert %{"works" => true, "text" => "YouTube accepts" <> _} = conn |> test_cookies(key) |> json_response(200)
 
       expect(HTTPClientMock, :get, fn _url, _headers, _opts -> {:ok, ~s("LOGGED_IN":false)} end)

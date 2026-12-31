@@ -5,6 +5,9 @@ defmodule Pinchflat.YtDlp.CookieLink do
   The extension is downloaded from Pinchfork with a key of its own inside. All that key can do is
   replace the YouTube cookies. Only its hash is kept here, and there's one at a time: downloading
   the extension again or unlinking it makes the old one useless.
+
+  The link is locked to one Google account. Many people use a spare account for this, and a browser
+  goes back to the everyday one easily. Cookies of an account nobody agreed to are never taken in.
   """
 
   alias Pinchflat.Repo
@@ -27,10 +30,13 @@ defmodule Pinchflat.YtDlp.CookieLink do
   def subscribe, do: Phoenix.PubSub.subscribe(Pinchflat.PubSub, @topic)
 
   @doc """
-  The link as it is now.
+  The link as it is now, or nil when there is none.
 
-  Returns nil | %{last_sync_at: DateTime.t() | nil, signed_in: boolean() | nil, version: binary() | nil, account: binary() | nil}.
-  `last_sync_at` is nil until the extension has been in touch.
+  - `last_sync_at`: when the extension was last in touch, nil until then
+  - `account`: whose cookies are used, like "me@gmail.com · @channel"
+  - `browser_account` and `browser_email`: the account the browser is on, when that's another one
+
+  Returns nil | map()
   """
   def status do
     case Settings.record().cookie_link do
@@ -39,7 +45,9 @@ defmodule Pinchflat.YtDlp.CookieLink do
           last_sync_at: parse_time(link["last_sync_at"]),
           signed_in: link["signed_in"],
           version: link["version"],
-          account: link["account"]
+          account: account_text(link["account"]),
+          browser_account: account_text(link["browser_account"]),
+          browser_email: email(link["browser_account"])
         }
 
       _ ->
@@ -48,13 +56,15 @@ defmodule Pinchflat.YtDlp.CookieLink do
   end
 
   @doc """
-  Makes a new key for the extension, which replaces any earlier one.
+  Makes a new key for the extension, which replaces any earlier one. The account stays: it's still
+  the one the cookies are from.
 
   Returns binary()
   """
   def create_key do
     key = 32 |> :crypto.strong_rand_bytes() |> Base.url_encode64(padding: false)
-    save(%{"key_hash" => hash(key)})
+    account = (Settings.record().cookie_link || %{})["account"]
+    save(%{"key_hash" => hash(key), "account" => account})
 
     key
   end
@@ -65,37 +75,64 @@ defmodule Pinchflat.YtDlp.CookieLink do
   def unlink, do: save(nil)
 
   @doc """
-  For when cookies.txt is replaced or removed by hand: they're no longer the extension's account's.
+  For when cookies.txt is replaced or removed by hand: they're no longer the extension's account's,
+  so it has to ask before it replaces them.
   """
   def forget_account do
     case Settings.record().cookie_link do
-      %{"account" => _} = link -> link |> Map.delete("account") |> save()
+      %{"account" => %{}} = link -> link |> Map.put("account", nil) |> save()
       _ -> :ok
     end
   end
 
   @doc """
-  Takes in what the extension sent. Being signed out is worth knowing, but doesn't replace cookies
-  that may still work.
+  Takes in what the extension sent.
 
-  Returns :ok | {:error, :unauthorized | :invalid}
+  It first says which account the browser is on, without the cookies. It only sends them when the
+  answer is :ok. `confirm` holds the email of the account the user has just agreed to. Being signed
+  out is worth knowing, but doesn't replace cookies that may still work.
+
+  Returns :ok | {:error, :unauthorized | :invalid | :unknown_account | :confirm | :other_account}
   """
   def receive(key, payload) do
     link = Settings.record().cookie_link
 
     cond do
-      not valid_key?(link, key) ->
-        {:error, :unauthorized}
+      not valid_key?(link, key) -> {:error, :unauthorized}
+      payload["signed_in"] == false -> record(link, payload, %{"signed_in" => false, "browser_account" => nil})
+      true -> receive_from(link, payload, clean_account(payload["account"]))
+    end
+  end
 
-      payload["signed_in"] == false ->
-        record(link, payload, false)
+  defp receive_from(link, payload, nil) do
+    record(link, payload, %{"signed_in" => true, "browser_account" => nil})
+    {:error, :unknown_account}
+  end
+
+  defp receive_from(link, payload, account) do
+    locked = email(link["account"])
+
+    cond do
+      account["email"] in [locked, normalize(payload["confirm"])] ->
+        take_in(link, payload, account)
+
+      locked ->
+        record(link, payload, %{"signed_in" => true, "browser_account" => account})
+        {:error, :other_account}
 
       true ->
-        with {:ok, cookies} <- check_cookies(payload["cookies"]) do
-          write!(cookies)
-          # When signed out, the cookies here are still the last account's
-          link |> Map.put("account", account(payload["account"])) |> record(payload, true)
-        end
+        record(link, payload, %{"signed_in" => true, "browser_account" => account})
+        {:error, :confirm}
+    end
+  end
+
+  # Without cookies it's only the question whether they may be sent
+  defp take_in(_link, payload, _account) when not is_map_key(payload, "cookies"), do: :ok
+
+  defp take_in(link, payload, account) do
+    with {:ok, cookies} <- check_cookies(payload["cookies"]) do
+      write!(cookies)
+      record(link, payload, %{"signed_in" => true, "account" => account, "browser_account" => nil})
     end
   end
 
@@ -111,27 +148,42 @@ defmodule Pinchflat.YtDlp.CookieLink do
 
   defp hash(key), do: :sha256 |> :crypto.hash(key) |> Base.encode16(case: :lower)
 
-  # "name@gmail.com · @channel", as far as the extension could find out
-  defp account(%{} = account) do
-    [account["email"], account["channel"]]
-    |> Enum.filter(&(is_binary(&1) and &1 != ""))
-    |> Enum.map_join(" · ", &String.slice(&1, 0, 200))
-    |> case do
-      "" -> nil
-      text -> text
+  # The email is what tells accounts apart. One account can have several channels.
+  defp clean_account(%{"email" => email} = account) do
+    case normalize(email) do
+      nil -> nil
+      email -> %{"email" => email, "channel" => channel(account["channel"])}
     end
   end
 
-  defp account(_), do: nil
+  defp clean_account(_), do: nil
 
-  defp record(link, payload, signed_in) do
-    save(
-      Map.merge(link, %{
-        "last_sync_at" => DateTime.to_iso8601(DateTime.utc_now()),
-        "signed_in" => signed_in,
-        "version" => payload["version"] |> to_string() |> String.slice(0, 20)
-      })
-    )
+  defp normalize(email) when is_binary(email) do
+    email = email |> String.trim() |> String.downcase() |> String.slice(0, 200)
+    if email =~ "@", do: email
+  end
+
+  defp normalize(_), do: nil
+
+  defp channel(name) when is_binary(name) and name != "", do: String.slice(name, 0, 200)
+  defp channel(_), do: nil
+
+  defp email(%{"email" => email}), do: email
+  defp email(_), do: nil
+
+  defp account_text(%{"email" => email, "channel" => channel}),
+    do: Enum.join(Enum.filter([email, channel], & &1), " · ")
+
+  defp account_text(_), do: nil
+
+  defp record(link, payload, changes) do
+    link
+    |> Map.merge(%{
+      "last_sync_at" => DateTime.to_iso8601(DateTime.utc_now()),
+      "version" => payload["version"] |> to_string() |> String.slice(0, 20)
+    })
+    |> Map.merge(changes)
+    |> save()
 
     :ok
   end

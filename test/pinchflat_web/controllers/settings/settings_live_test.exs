@@ -185,7 +185,7 @@ defmodule PinchflatWeb.Settings.SettingsLiveTest do
 
     test "says whether YouTube accepts them, until they change", %{conn: conn, path: path} do
       File.write!(path, ".youtube.com\tTRUE\t/\tTRUE\t0\tLOGIN_INFO\tx\n")
-      expect(HTTPClientMock, :get, fn _url, _headers, _opts -> {:ok, ~s("LOGGED_IN":true)} end)
+      expect(HTTPClientMock, :get, 2, fn _url, _headers, _opts -> {:ok, ~s("LOGGED_IN":true)} end)
 
       {:ok, view, _html} = live(conn, ~p"/settings/youtube")
       view |> element("button", "Test cookies") |> render_click()
@@ -468,7 +468,11 @@ defmodule PinchflatWeb.Settings.SettingsLiveTest do
 
       cookie = %{"domain" => ".youtube.com", "path" => "/", "name" => "LOGIN_INFO", "value" => "x"}
       version = Pinchflat.YtDlp.CookieExtension.version()
-      CookieLink.receive(key, %{"signed_in" => true, "version" => version, "cookies" => [cookie]})
+      body = %{"signed_in" => true, "version" => version, "account" => %{"email" => "me@example.com"}}
+      CookieLink.receive(key, body)
+      assert has_element?(view, "#account-question", "Use cookies from this account?")
+      assert CookieLink.receive(key, Map.merge(body, %{"confirm" => "me@example.com", "cookies" => [cookie]})) == :ok
+      refute has_element?(view, "#account-question")
 
       html = render(view)
       assert html =~ "Last heard from"
@@ -488,10 +492,23 @@ defmodule PinchflatWeb.Settings.SettingsLiveTest do
     test "shows whose cookies they are, until the file is removed by hand", %{conn: conn} do
       cookie = %{"domain" => ".youtube.com", "path" => "/", "name" => "LOGIN_INFO", "value" => "x"}
       account = %{"email" => "me@example.com", "channel" => "@me"}
-      CookieLink.receive(CookieLink.create_key(), %{"signed_in" => true, "cookies" => [cookie], "account" => account})
+      key = CookieLink.create_key()
+      body = %{"signed_in" => true, "cookies" => [cookie], "account" => account, "confirm" => "me@example.com"}
+      CookieLink.receive(key, body)
 
       {:ok, view, _html} = live(conn, ~p"/settings/youtube")
       assert has_element?(view, "#cookie-account", "me@example.com · @me")
+
+      # The browser goes to another account: shows both, and switches only on a click
+      CookieLink.receive(key, %{"signed_in" => true, "account" => %{"email" => "daily@example.com"}})
+      question = view |> element("#account-question") |> render()
+      assert question =~ "Switch Pinchfork to another account?"
+      assert question =~ ~r/From.*me@example.com · @me.*To.*daily@example.com/s
+      refute has_element?(view, "#use-account")
+
+      view |> element("#auto-import") |> render_hook("extension_found", %{version: "1.2.0"})
+      view |> element("#use-account", "Switch") |> render_click()
+      assert_push_event(view, "sync-cookies", %{confirm: "daily@example.com"})
 
       view |> element("button", "Remove") |> render_click()
       render(view)

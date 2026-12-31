@@ -40,8 +40,20 @@
         font-weight: 600;
         cursor: pointer;
       }
+      #ask {
+        margin: 0 0 12px;
+        padding: 10px 12px;
+        border: 1px solid #d97706;
+        border-radius: 8px;
+      }
+      #ask p {
+        margin: 0 0 8px;
+      }
+      #ask button {
+        margin: 4px 6px 0 0;
+      }
+      #no,
       #test {
-        margin-left: 6px;
         background: transparent;
         box-shadow: inset 0 0 0 1px #0f766e;
         color: inherit;
@@ -62,6 +74,13 @@
     <h1>Pinchfork Cookies</h1>
     <p id="status" role="status">Checking…</p>
     <p id="account" hidden>Cookies from <strong></strong></p>
+    <div id="ask" hidden>
+      <p><b id="question"></b></p>
+      <p id="leaving">From <strong></strong></p>
+      <p id="going">To <strong></strong></p>
+      <button id="yes" type="button"></button>
+      <button id="no" type="button">Keep the current one</button>
+    </div>
     <button id="sync" type="button">Update now</button>
     <button id="test" type="button">Test</button>
     <p id="result" role="status"></p>

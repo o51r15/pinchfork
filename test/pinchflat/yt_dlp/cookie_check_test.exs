@@ -28,14 +28,52 @@ defmodule Pinchflat.YtDlp.CookieCheckTest do
   test "asks YouTube with the cookies meant for it", %{path: path} do
     File.write!(path, @file_text)
 
-    expect(HTTPClientMock, :get, fn "https://www.youtube.com/", [{"cookie", cookies}], _opts ->
+    expect(HTTPClientMock, :get, 2, fn url, [{"cookie", cookies}], _opts ->
       assert cookies == "LOGIN_INFO=abc==; PREF=a=b"
-      {:ok, ~s|ytcfg.set({"LOGGED_IN":true,"X":1})|}
+
+      case url do
+        "https://www.youtube.com/" -> {:ok, ~s|ytcfg.set({"LOGGED_IN":true,"X":1})|}
+        "https://www.youtube.com/getAccountSwitcherEndpoint" -> {:ok, ")]}'\n" <> Jason.encode!(accounts())}
+      end
     end)
 
-    assert CookieCheck.run() == :ok
+    assert CookieCheck.run() == {:ok, "used@example.com"}
+
+    assert CookieCheck.describe({:ok, "used@example.com"}) ==
+             {:ok, "YouTube accepts these cookies, from used@example.com"}
+
     # yt-dlp is the only one that writes it
     assert File.read!(path) == @file_text
+  end
+
+  # The way YouTube lists them: every account with its channels, one of which is in use
+  defp accounts do
+    section = fn email, selected ->
+      %{
+        accountSectionListRenderer: %{
+          contents: [
+            %{accountItemSectionRenderer: %{contents: Enum.map(selected, &%{accountItem: %{isSelected: &1}})}}
+          ],
+          header: %{googleAccountHeaderRenderer: %{email: %{simpleText: email}}}
+        }
+      }
+    end
+
+    %{
+      data: %{
+        actions: [%{sections: [section.("first@example.com", [false]), section.("used@example.com", [false, true])]}]
+      }
+    }
+  end
+
+  test "works without knowing whose they are", %{path: path} do
+    File.write!(path, @file_text)
+
+    for answer <- [{:ok, "<html>"}, {:ok, "{}"}, {:error, "HTTP request failed"}] do
+      expect(HTTPClientMock, :get, fn _url, _headers, _opts -> {:ok, ~s("LOGGED_IN":true)} end)
+      expect(HTTPClientMock, :get, fn _url, _headers, _opts -> answer end)
+      assert CookieCheck.run() == {:ok, nil}
+    end
   end
 
   test "tells cookies YouTube refuses from no answer", %{path: path} do

@@ -251,7 +251,10 @@ defmodule PinchflatWeb.Settings.SettingsLive do
     {:noreply, assign(socket, extension_here: to_string(version))}
   end
 
-  def handle_event("sync_cookies", _params, socket), do: {:noreply, push_event(socket, "sync-cookies", %{})}
+  # `confirm` is the email of the account on the button that was pressed
+  def handle_event("sync_cookies", params, socket) do
+    {:noreply, push_event(socket, "sync-cookies", %{confirm: params["confirm"]})}
+  end
 
   def handle_event("unlink_extension", _params, socket) do
     CookieLink.unlink()
@@ -778,7 +781,11 @@ defmodule PinchflatWeb.Settings.SettingsLive do
             Used by {@cookie_source_count} {pluralize(@cookie_source_count, "source")}
           </span>
         </form>
-        <p :if={@cookie_link && @cookie_link.last_sync_at} class="mt-2 text-[13px] text-muted" id="auto-import-replaces">
+        <p
+          :if={@cookie_link && @cookie_link.last_sync_at && @cookie_link.account}
+          class="mt-2 text-[13px] text-muted"
+          id="auto-import-replaces"
+        >
           Auto import is on, so the extension replaces this file. Unlink it to use your own.
         </p>
         <p :for={err <- upload_problems(@uploads.cookies)} class="mt-2 text-sm text-bad">{err}</p>
@@ -1224,7 +1231,8 @@ defmodule PinchflatWeb.Settings.SettingsLive do
     assigns =
       assign(assigns,
         working?: assigns.link != nil and assigns.link.last_sync_at != nil,
-        newest: CookieExtension.version()
+        newest: CookieExtension.version(),
+        asking?: assigns.link != nil and assigns.link.browser_account != nil
       )
 
     ~H"""
@@ -1234,13 +1242,59 @@ defmodule PinchflatWeb.Settings.SettingsLive do
     >
       <div id="auto-import" phx-hook="cookie-extension">
         <div :if={@link} class="mb-2.5 flex flex-wrap items-center gap-2">
-          <.status_chip :if={@working? and @link.signed_in} kind={:ok}>On</.status_chip>
+          <.status_chip :if={(@working? and @link.signed_in and @link.account) && not @asking?} kind={:ok}>On</.status_chip>
+          <.status_chip :if={@asking? and is_nil(@link.account)} kind={:warn}>Choose the account</.status_chip>
+          <.status_chip :if={@asking? and @link.account} kind={:warn}>Browser is on another account</.status_chip>
+          <.status_chip :if={@working? and @link.signed_in and is_nil(@link.account) and not @asking?} kind={:warn}>
+            Account not known
+          </.status_chip>
           <.status_chip :if={@working? and not @link.signed_in} kind={:warn}>Signed out of YouTube</.status_chip>
           <.status_chip :if={not @working?}>Waiting for the extension</.status_chip>
           <span :if={@working?} class="text-xs text-muted">Last heard from {ago(@link.last_sync_at)}</span>
         </div>
-        <p :if={@working? and @link.account} class="mb-2.5 break-words text-[13px] text-muted" id="cookie-account">
+        <p :if={@link && @link.account} class="mb-2.5 break-words text-[13px] text-muted" id="cookie-account">
           Cookies from <span class="font-medium text-fg">{@link.account}</span>
+        </p>
+        <div
+          :if={@asking?}
+          class="mb-3 rounded-lg border border-warn/40 bg-warn/10 p-3 text-[13px] leading-5"
+          id="account-question"
+        >
+          <p class="font-semibold text-fg">
+            {if @link.account, do: "Switch Pinchfork to another account?", else: "Use cookies from this account?"}
+          </p>
+          <p :if={@link.account} class="mt-1 break-words text-muted">
+            From <span class="font-medium text-fg">{@link.account}</span>
+          </p>
+          <p class="mt-1 break-words text-muted">
+            {@link.account && "To"} <span class="font-medium text-fg">{@link.browser_account}</span>
+          </p>
+          <p class="mt-1.5 text-muted">
+            <%= if @link.account do %>
+              That browser is on another YouTube account now. Its cookies weren't sent, and nothing changes unless you switch.
+            <% else %>
+              Nothing has been sent yet. If it's the wrong one, switch accounts on YouTube and choose Update now.
+            <% end %>
+          </p>
+          <button
+            :if={@extension_here}
+            type="button"
+            phx-click="sync_cookies"
+            phx-value-confirm={@link.browser_email}
+            class={[small_button(), "mt-2.5"]}
+            id="use-account"
+          >
+            {if @link.account, do: "Switch", else: "Use this account"}
+          </button>
+          <p :if={!@extension_here} class="mt-1.5 text-muted">
+            To do that, open the extension in that browser.
+          </p>
+        </div>
+        <p
+          :if={@working? and @link.signed_in and is_nil(@link.account) and not @asking? and @link.version == @newest}
+          class="mb-2.5 text-[13px] text-warn"
+        >
+          YouTube didn't say which account that browser is on, so nothing was sent. It tries again by itself.
         </p>
         <p :if={@working? and not @link.signed_in} class="mb-2.5 text-[13px] text-warn">
           That browser isn't signed in to YouTube. Sign in there and this updates by itself. Until then, the cookies Pinchfork has stay as they are.
@@ -1273,14 +1327,18 @@ defmodule PinchflatWeb.Settings.SettingsLive do
         </p>
 
         <ol :if={not @working?} class="mt-3 list-decimal space-y-1 pl-5 text-[13px] leading-5 text-fg">
+          <li>
+            Best: make a separate browser profile for the Google account Pinchfork will use. Your own account never mixes with it, and the cookies stay fresh while that profile is open.
+          </li>
           <li>Download it and unzip it. Keep the folder: the browser runs the extension from there.</li>
           <li>
-            Open <code class="font-mono">chrome://extensions</code> and turn on <strong>Developer mode</strong>, top right.
+            In that profile, open <code class="font-mono">chrome://extensions</code>
+            and turn on <strong>Developer mode</strong>, top right.
           </li>
           <li>
             Choose <strong>Load unpacked</strong> and pick the <code class="font-mono">pinchfork-cookies</code> folder.
           </li>
-          <li>Sign in to YouTube in that browser, if you aren't yet. This page shows when it works.</li>
+          <li>Sign in to YouTube there. This page then asks whether to use that account.</li>
         </ol>
         <p class="mt-3 text-[13px] text-muted">
           Use a spare Google account: YouTube sometimes blocks accounts that download a lot. The extension has its own key

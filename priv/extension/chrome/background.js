@@ -57,94 +57,116 @@ const digest = async (text) => {
   return Array.from(new Uint8Array(bytes), (byte) => byte.toString(16).padStart(2, '0')).join('')
 }
 
-// Asking YouTube can change cookies, and changed cookies are sent again. So then it isn't asked
-// again for the same sign-in, or it would never stop.
-const accountFor = async (cookies, askAgain) => {
-  const signIn = await digest(
+// What changes when another account is used
+const signInOf = (cookies) =>
+  digest(
     cookies
       .filter(({ name }) => [SIGN_IN_COOKIE, 'SAPISID'].includes(name))
       .map(({ name, value }) => `${name}=${value}`)
       .sort()
       .join(';')
   )
-  const { known } = await chrome.storage.local.get('known')
-  const same = known?.signIn === signIn
-  if (same && !askAgain) return known.account
 
-  const account = (await fetchAccount().catch(() => null)) || (same ? known.account : null)
-  await chrome.storage.local.set({ known: { signIn, account } })
-  return account
-}
+const isSignedIn = (cookies) => cookies.some(({ name }) => name === SIGN_IN_COOKIE)
 
-const send = async (askAgain) => {
+const post = async (path, body) => {
   const { address, key } = await readConfig()
-  const cookies = await youtubeCookies()
-  const signedIn = cookies.some(({ name }) => name === SIGN_IN_COOKIE)
-  const version = chrome.runtime.getManifest().version
-  const account = signedIn ? await accountFor(cookies, askAgain) : null
 
-  const response = await fetch(`${address}/api/cookies`, {
+  return fetch(`${address}${path}`, {
     method: 'POST',
     credentials: 'omit',
-    signal: AbortSignal.timeout(20000),
+    signal: AbortSignal.timeout(30000),
     headers: { authorization: `Bearer ${key}`, 'content-type': 'application/json' },
-    body: JSON.stringify({
-      signed_in: signedIn,
-      version,
-      account,
-      cookies: signedIn ? cookies : []
-    })
+    body: JSON.stringify(body)
   })
-
-  if (response.status === 401) return { state: 'unlinked' }
-  if (!response.ok) return { state: 'refused' }
-
-  const { version: newest } = await response.json()
-  // Signed out: Pinchfork keeps the last cookies, so they're still from the last account
-  return {
-    state: signedIn ? 'ok' : 'signed_out',
-    at: Date.now(),
-    newest,
-    ...(signedIn && { account })
-  }
 }
+
+const ERRORS = ['unknown_account', 'confirm', 'other_account']
+
+// What Pinchfork said, as { state, newest, account }. `account` is the one whose cookies it uses.
+const read = async (response) => {
+  if (response.status === 401) return { state: 'unlinked' }
+
+  const { version: newest, account, error } = await response.json()
+  if (response.ok) return { state: 'ok', newest, account }
+  return { state: ERRORS.includes(error) ? error : 'refused', newest, account }
+}
+
+// `confirm` is the email of the account someone has just agreed to
+const send = async (confirm) => {
+  const version = chrome.runtime.getManifest().version
+  const before = await youtubeCookies()
+
+  if (!isSignedIn(before)) {
+    const answer = await read(await post('/api/cookies', { signed_in: false, version }))
+    return answer.state === 'ok'
+      ? { ...answer, state: 'signed_out', browser: null }
+      : { ...answer, browser: null }
+  }
+
+  const account = await fetchAccount().catch(() => null)
+  const cookies = await youtubeCookies()
+
+  // Someone switched accounts right now, so these may not be the account's that YouTube named
+  if ((await signInOf(cookies)) !== (await signInOf(before))) {
+    await chrome.storage.local.remove('seen')
+    await syncSoon()
+    return { state: 'changing' }
+  }
+
+  await chrome.storage.local.set({ seen: await digest(JSON.stringify(cookies)) })
+  const about = { signed_in: true, version, account, ...(confirm && { confirm }) }
+
+  // First without the cookies: another account's never leave the browser unasked
+  const answer = await read(await post('/api/cookies', about))
+  if (answer.state !== 'ok') return { ...answer, browser: account }
+
+  const sent = await read(await post('/api/cookies', { ...about, cookies }))
+  return { ...sent, browser: account, ...(sent.state === 'ok' && { at: Date.now() }) }
+}
+
+// Being on another account than Pinchfork's is normal, so there's no "!" for that
+const QUIET = ['ok', 'other_account', 'changing']
 
 let running = null
 
-const sync = (askAgain = true) => {
-  running ||= send(askAgain)
+const start = (confirm) =>
+  send(confirm)
     .catch(() => ({ state: 'unreachable' }))
     .then(async (result) => {
       const { status = {} } = await chrome.storage.local.get('status')
       const next = { ...status, ...result }
       await chrome.storage.local.set({ status: next })
-      chrome.action.setBadgeText({ text: result.state === 'ok' ? '' : '!' })
+      chrome.action.setBadgeText({ text: QUIET.includes(result.state) ? '' : '!' })
       return next
     })
     .finally(() => (running = null))
 
-  return running
+const sync = async (confirm) => {
+  // An answer to a question can't be left to a run that started without it
+  if (confirm && running) await running
+  return (running ||= start(confirm))
 }
 
-const syncOrSignIn = async () => {
-  const status = await sync()
+// Asking YouTube for the account changes cookies too. Without this, that would go on forever.
+const syncChanges = async () => {
+  const { seen } = await chrome.storage.local.get('seen')
+  if (seen !== (await digest(JSON.stringify(await youtubeCookies())))) await sync()
+}
+
+const syncOrSignIn = async (confirm) => {
+  const status = await sync(confirm)
   if (status.state === 'signed_out') chrome.tabs.create({ url: SIGN_IN_PAGE })
   return status
 }
 
-// Sends the current cookies first, then has Pinchfork ask YouTube whether they work
+// Tests the cookies Pinchfork has. It gets the current ones first, if they're the same account's.
 const test = async () => {
   const status = await sync()
-  if (status.state !== 'ok') return { status }
+  if (!['ok', 'other_account', 'signed_out'].includes(status.state)) return { status }
 
   try {
-    const { address, key } = await readConfig()
-    const response = await fetch(`${address}/api/cookies/test`, {
-      method: 'POST',
-      credentials: 'omit',
-      headers: { authorization: `Bearer ${key}` },
-      signal: AbortSignal.timeout(30000)
-    })
+    const response = await post('/api/cookies/test', {})
     return { status, result: response.ok ? await response.json() : null }
   } catch {
     return { status, result: null }
@@ -162,7 +184,7 @@ chrome.runtime.onStartup.addListener(async () => {
   sync()
 })
 
-chrome.alarms.onAlarm.addListener(({ name }) => sync(name !== 'soon'))
+chrome.alarms.onAlarm.addListener(({ name }) => (name === 'soon' ? syncChanges() : sync()))
 
 chrome.cookies.onChanged.addListener(({ cookie }) => {
   if (/(^|\.)youtube\.com$/.test(cookie.domain)) syncSoon()
@@ -178,15 +200,15 @@ chrome.runtime.onMessage.addListener((message, sender, reply) => {
       if (new URL(sender.url).origin !== new URL(address).origin) return null
     }
 
-    return syncOrSignIn()
+    return syncOrSignIn(message.confirm)
   }
 
-  if (message === 'test' && fromPopup) {
+  if (message.type === 'test' && fromPopup) {
     test().then(reply)
     return true
   }
 
-  if (message !== 'sync') return false
+  if (message.type !== 'sync') return false
   handle().then(reply)
   return true
 })

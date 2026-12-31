@@ -56,8 +56,8 @@ let liveSocket = new LiveSocket(document.body.dataset.socketPath, Socket, {
         const version = document.documentElement.dataset.cookieExtension
         if (version) this.pushEvent('extension_found', { version })
 
-        this.handleEvent('sync-cookies', () =>
-          document.dispatchEvent(new CustomEvent('pinchfork:sync-cookies'))
+        this.handleEvent('sync-cookies', ({ confirm }) =>
+          document.dispatchEvent(new CustomEvent('pinchfork:sync-cookies', { detail: confirm }))
         )
       }
     },

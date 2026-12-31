@@ -28,15 +28,26 @@ defmodule PinchflatWeb.Cookies.CookieController do
   def download_extension(conn, _params), do: try_again(conn)
 
   @doc """
-  Where the extension sends the cookies. It isn't signed in to Pinchfork; its key is checked instead.
+  Where the extension asks whether it may send this account's cookies, and then sends them. It isn't signed in to Pinchfork; its key is checked instead.
   """
   def update(conn, params) do
     case CookieLink.receive(key(conn), params) do
-      :ok -> json(conn, %{ok: true, version: CookieExtension.version()})
-      {:error, :unauthorized} -> conn |> put_status(:unauthorized) |> json(%{error: "unlinked"})
-      {:error, :invalid} -> conn |> put_status(:unprocessable_entity) |> json(%{error: "no usable YouTube cookies"})
+      :ok ->
+        json(conn, answer(%{ok: true}))
+
+      {:error, :unauthorized} ->
+        conn |> put_status(:unauthorized) |> json(%{error: "unlinked"})
+
+      {:error, reason} when reason in [:confirm, :other_account] ->
+        conn |> put_status(:conflict) |> json(answer(%{error: reason}))
+
+      {:error, reason} ->
+        conn |> put_status(:unprocessable_entity) |> json(answer(%{error: reason}))
     end
   end
+
+  # `account` is whose cookies Pinchfork uses
+  defp answer(map), do: Map.merge(map, %{version: CookieExtension.version(), account: CookieLink.status().account})
 
   @doc """
   The extension's Test button: asks YouTube whether the cookies Pinchfork has still work.
