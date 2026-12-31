@@ -13,6 +13,10 @@ Pinchfork is a PostgreSQL-based fork of [Pinchflat](https://github.com/kieranegl
 
 ![Pinchfork's Sources page: a grid of channel posters with download progress](docs/screenshots/sources.png)
 
+## Development
+
+New features and fixes go into the `:dev` image first. [Development on the wiki](https://github.com/o51r15/pinchfork/wiki/Development) has the details of what's in `:dev` and not in a release yet, and how to try it. The rest of this page describes the latest release.
+
 ## What it does
 
 You set up a source for a channel or playlist, with rules for what to download and where to put it. Pinchfork checks it on a schedule with [yt-dlp](https://github.com/yt-dlp/yt-dlp), downloads what's new, and names the files so a media server picks them up, or you can watch them in the app.
@@ -158,10 +162,6 @@ The [wiki](https://github.com/o51r15/pinchfork/wiki) has the rest, including not
 - Room for the videos you download
 
 Moving an existing Pinchflat library over isn't possible yet: Pinchfork starts with an empty one.
-
-## Development
-
-Fixes and new features go into the `:dev` image first and come out in the next release. [Development](https://github.com/o51r15/pinchfork/wiki/Development) on the wiki lists what's in `:dev` that isn't in a release yet, and how to try it.
 
 ## Help and bug reports
 
