@@ -30,6 +30,7 @@ defmodule Pinchflat.Profiles.MediaProfile do
     preferred_resolution
     media_container
     format_selector
+    format_selector_enabled
     redownload_delay_days
     marked_for_deletion_at
   )a
@@ -72,6 +73,8 @@ defmodule Pinchflat.Profiles.MediaProfile do
     field :media_container, :string, default: nil
     # A yt-dlp format selector (what goes after `-f`) to use instead of the one we'd build
     field :format_selector, :string
+    # Off keeps what was typed for later, and goes back to the resolution and the other preferences
+    field :format_selector_enabled, :boolean, default: false
 
     field :marked_for_deletion_at, :utc_datetime
 
@@ -88,12 +91,29 @@ defmodule Pinchflat.Profiles.MediaProfile do
     |> validate_required(@required_fields)
     # Ensures it ends with `.{{ ext }}` or `.%(ext)s` or similar (with a little wiggle room)
     |> validate_format(:output_path_template, ext_regex(), message: "must end with .{{ ext }}")
-    # Someone pasting the whole option, `-f "..."`. A lone `-` would have yt-dlp wait for an answer.
-    |> validate_format(:format_selector, ~r/\A[^-"']/,
-      message: "should be only what comes after -f, without the quotes"
-    )
+    |> validate_format_selector()
     |> validate_number(:redownload_delay_days, greater_than_or_equal_to: 0)
     |> unique_constraint(:name)
+  end
+
+  # Only while it's on: what's typed there doesn't do anything otherwise
+  defp validate_format_selector(changeset) do
+    selector = get_field(changeset, :format_selector)
+
+    cond do
+      not get_field(changeset, :format_selector_enabled) ->
+        changeset
+
+      selector in [nil, ""] ->
+        add_error(changeset, :format_selector, "needs a format, or turn it off")
+
+      # Someone pasting the whole option, `-f "..."`. A lone `-` would have yt-dlp wait for an answer.
+      selector =~ ~r/\A[-"']/ ->
+        add_error(changeset, :format_selector, "should be only what comes after -f, without the quotes")
+
+      true ->
+        changeset
+    end
   end
 
   @doc false

@@ -215,32 +215,124 @@ defmodule PinchflatWeb.MediaProfiles.MediaProfileFormLiveTest do
       assert profile.redownload_delay_days == 3
     end
 
-    test "a custom format is saved, shown again and can be cleared", %{conn: conn, profile: profile} do
-      selector = "worstvideo[height=1080]+bestaudio/best[height=1080]"
+    @selector "worstvideo[height=1080]+bestaudio/best[height=1080]"
+
+    test "a custom format is under advanced, and off until it's ticked", %{conn: conn, profile: profile} do
       {:ok, view, _html} = live(conn, ~p"/media_profiles/#{profile}/edit")
       refute has_element?(view, "#media_profile_format_selector")
 
       view |> element("#toggle-advanced") |> render_click()
-      view |> form("#media-profile-form", media_profile: %{format_selector: " #{selector} "}) |> render_submit()
-      assert Repo.reload!(profile).format_selector == selector
-
-      {:ok, view, _html} = live(conn, ~p"/media_profiles/#{profile}/edit")
-      assert has_element?(view, ~s(#media_profile_format_selector[value="#{selector}"]))
-
-      view |> form("#media-profile-form", media_profile: %{format_selector: "  "}) |> render_submit()
-      assert Repo.reload!(profile).format_selector == nil
+      assert has_element?(view, "#media_profile_format_selector[disabled]")
+      refute has_element?(view, "#media_profile_preferred_resolution[disabled]")
+      refute has_element?(view, "#media_profile_audio_track[disabled]")
+      refute has_element?(view, "#check-format")
     end
 
-    test "a custom format with the -f or quotes left in is flagged", %{conn: conn, profile: profile} do
+    test "ticking it turns off what it replaces, and keeps those values", %{conn: conn, profile: profile} do
+      Repo.update!(Ecto.Changeset.change(profile, preferred_resolution: :"720p", audio_track: "de"))
       {:ok, view, _html} = live(conn, ~p"/media_profiles/#{profile}/edit")
-      view |> element("#toggle-advanced") |> render_click()
+
+      turn_on(view)
+      refute has_element?(view, "#media_profile_format_selector[disabled]")
+      assert has_element?(view, "#media_profile_preferred_resolution[disabled]")
+      assert has_element?(view, "#media_profile_audio_track[disabled]")
+      refute has_element?(view, "#media_profile_media_container[disabled]")
+
+      view |> form("#media-profile-form", media_profile: %{format_selector: " #{@selector} "}) |> render_submit()
+
+      assert %{
+               format_selector: @selector,
+               format_selector_enabled: true,
+               preferred_resolution: :"720p",
+               audio_track: "de"
+             } = Repo.reload!(profile)
+    end
+
+    test "turning it off keeps what was typed for later", %{conn: conn, profile: profile} do
+      Repo.update!(Ecto.Changeset.change(profile, format_selector: @selector, format_selector_enabled: true))
+      {:ok, view, _html} = live(conn, ~p"/media_profiles/#{profile}/edit")
+      assert has_element?(view, "#media_profile_format_selector_enabled[checked]")
+
+      view |> form("#media-profile-form", media_profile: %{format_selector_enabled: "false"}) |> render_change()
+      refute has_element?(view, "#media_profile_preferred_resolution[disabled]")
+      view |> form("#media-profile-form") |> render_submit()
+
+      assert %{format_selector: @selector, format_selector_enabled: false} = Repo.reload!(profile)
+
+      {:ok, view, _html} = live(conn, ~p"/media_profiles/#{profile}/edit")
+      assert has_element?(view, ~s(#media_profile_format_selector[value="#{@selector}"][disabled]))
+    end
+
+    test "it can't be on without a usable format", %{conn: conn, profile: profile} do
+      {:ok, view, _html} = live(conn, ~p"/media_profiles/#{profile}/edit")
+      refute turn_on(view) =~ "needs a format"
+
+      assert view |> form("#media-profile-form", media_profile: %{format_selector: "  "}) |> render_submit() =~
+               "needs a format, or turn it off"
 
       for pasted <- [~s(-f "best"), ~s("best"), "'best'", "-"] do
-        html = view |> form("#media-profile-form", media_profile: %{format_selector: pasted}) |> render_submit()
-
-        assert html =~ "should be only what comes after -f"
-        assert Repo.reload!(profile).format_selector == nil
+        assert view |> form("#media-profile-form", media_profile: %{format_selector: pasted}) |> render_submit() =~
+                 "should be only what comes after -f"
       end
+
+      refute Repo.reload!(profile).format_selector_enabled
+    end
+
+    test "something unusable that's turned off doesn't stop saving", %{conn: conn, profile: profile} do
+      {:ok, view, _html} = live(conn, ~p"/media_profiles/#{profile}/edit")
+      turn_on(view)
+      view |> form("#media-profile-form", media_profile: %{format_selector: ~s(-f "best")}) |> render_change()
+      view |> form("#media-profile-form", media_profile: %{format_selector_enabled: "false"}) |> render_change()
+
+      assert view |> form("#media-profile-form", media_profile: %{name: "Fine"}) |> render_submit() =~
+               "Media profile saved."
+
+      assert Repo.reload!(profile).name == "Fine"
+    end
+
+    test "the test button says what the typed format picks, without saving", %{conn: conn, profile: profile} do
+      source = source_fixture(media_profile_id: profile.id)
+      item = media_item_fixture(source_id: source.id, original_url: "https://www.youtube.com/watch?v=abc")
+
+      expect(YtDlpRunnerMock, :run, fn url, :check_format, opts, _ot, _addl ->
+        assert url == item.original_url
+        assert opts[:format] == @selector
+
+        Jason.encode(%{title: "A video", format_id: "270+251", height: 1080, vcodec: "avc1.640028", acodec: "opus"})
+      end)
+
+      {:ok, view, _html} = live(conn, ~p"/media_profiles/#{profile}/edit")
+      turn_on(view)
+      view |> form("#media-profile-form", media_profile: %{format_selector: @selector}) |> render_change()
+      assert has_element?(view, ~s(#check_url[value="#{item.original_url}"]))
+
+      assert run_check(view) =~ "Testing…"
+      assert render_async(view) =~ "Works: 1080p H.264 video with Opus audio"
+      assert Repo.reload!(profile).format_selector == nil
+
+      # It was about the other format
+      view |> form("#media-profile-form", media_profile: %{format_selector: "best"}) |> render_change()
+      refute render(view) =~ "Works:"
+    end
+
+    test "the test button doesn't ask YouTube about a format that can't work", %{conn: conn, profile: profile} do
+      {:ok, view, _html} = live(conn, ~p"/media_profiles/#{profile}/edit")
+      turn_on(view)
+      assert run_check(view, "https://www.youtube.com/watch?v=abc") =~ "Type a format first."
+
+      view |> form("#media-profile-form", media_profile: %{format_selector: "-f best"}) |> render_change()
+      assert run_check(view, "https://www.youtube.com/watch?v=abc") =~ "The format should be only what comes after -f"
+    end
+
+    defp turn_on(view) do
+      if !has_element?(view, "#media_profile_format_selector"),
+        do: view |> element("#toggle-advanced") |> render_click()
+
+      view |> form("#media-profile-form", media_profile: %{format_selector_enabled: "true"}) |> render_change()
+    end
+
+    defp run_check(view, url \\ nil) do
+      view |> element("#format-check-form") |> render_submit(if(url, do: %{check_url: url}, else: %{}))
     end
 
     test "an unused profile can be deleted from here", %{conn: conn, profile: profile} do

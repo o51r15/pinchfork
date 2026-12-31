@@ -17,10 +17,11 @@ defmodule PinchflatWeb.MediaProfiles.MediaProfileFormLive do
   alias Pinchflat.Media.MediaItem
   alias Pinchflat.Profiles.Presets
   alias Pinchflat.Profiles.MediaProfile
+  alias Pinchflat.Profiles.FormatCheck
   alias Pinchflat.Profiles.OutputPathPreview
   alias PinchflatWeb.MediaProfiles.MediaProfileHTML
 
-  @fields ~w(name output_path_template preferred_resolution media_container format_selector shorts_behaviour
+  @fields ~w(name output_path_template preferred_resolution media_container format_selector format_selector_enabled shorts_behaviour
     livestream_behaviour download_subs embed_subs download_auto_subs sub_langs audio_track
     download_thumbnail embed_thumbnail download_metadata embed_metadata download_nfo
     download_source_images sponsorblock_behaviour sponsorblock_categories redownload_delay_days)a
@@ -29,8 +30,9 @@ defmodule PinchflatWeb.MediaProfiles.MediaProfileFormLive do
   def mount(params, _session, socket) do
     socket =
       socket
-      |> assign(current_path: "/media_profiles", submitted: false, name_touched: false)
+      |> assign(current_path: "/media_profiles", submitted: false, name_touched: false, format_check: nil)
       |> init(socket.assigns.live_action, params)
+      |> assign_check_url()
 
     {:ok, socket, layout: {PinchflatWeb.Layouts, :app}}
   end
@@ -119,6 +121,37 @@ defmodule PinchflatWeb.MediaProfiles.MediaProfileFormLive do
     {:noreply, update(socket, :show_advanced, &(!&1))}
   end
 
+  def handle_event("check_url", %{"check_url" => url}, socket) do
+    {:noreply, assign(socket, check_url: String.trim(url), format_check: nil)}
+  end
+
+  def handle_event("check_format", incoming, socket) do
+    url = String.trim(incoming["check_url"] || socket.assigns.check_url)
+    changeset = socket.assigns.changeset
+    socket = assign(socket, check_url: url)
+
+    cond do
+      not Ecto.Changeset.get_field(changeset, :format_selector_enabled) ->
+        {:noreply, socket}
+
+      Ecto.Changeset.get_field(changeset, :format_selector) in [nil, ""] ->
+        {:noreply, assign(socket, format_check: {:error, "Type a format first."})}
+
+      Keyword.has_key?(changeset.errors, :format_selector) ->
+        {message, _} = changeset.errors[:format_selector]
+        {:noreply, assign(socket, format_check: {:error, "The format #{message}."})}
+
+      true ->
+        selector = Ecto.Changeset.get_field(changeset, :format_selector)
+        opts = [profile_id: socket.assigns.profile.id, source: check_source(url, socket.assigns.preview_video)]
+
+        {:noreply,
+         socket
+         |> assign(format_check: :checking)
+         |> start_async(:format_check, fn -> {selector, url, FormatCheck.run(url, selector, opts)} end)}
+    end
+  end
+
   def handle_event("discard", _params, socket) do
     {:noreply, reset(socket, socket.assigns.profile)}
   end
@@ -137,6 +170,20 @@ defmodule PinchflatWeb.MediaProfiles.MediaProfileFormLive do
       true ->
         update_profile(socket, params_map)
     end
+  end
+
+  @impl true
+  def handle_async(:format_check, {:ok, {selector, url, result}}, socket) do
+    current = Ecto.Changeset.get_field(socket.assigns.changeset, :format_selector)
+
+    # Not for what's in the boxes any more
+    if socket.assigns.format_check == :checking and current == selector and socket.assigns.check_url == url,
+      do: {:noreply, assign(socket, format_check: result)},
+      else: {:noreply, socket}
+  end
+
+  def handle_async(:format_check, {:exit, _reason}, socket) do
+    {:noreply, assign(socket, format_check: {:error, "The test didn't finish. Try it again."})}
   end
 
   defp create(socket, params_map) do
@@ -174,10 +221,28 @@ defmodule PinchflatWeb.MediaProfiles.MediaProfileFormLive do
       |> Map.put(:action, :validate)
 
     socket
+    |> drop_old_check(params_map)
     |> assign(params: params_map)
     |> assign_changeset(changeset)
     |> assign_preview(params_map)
   end
+
+  # What a test said is about the format it was run with
+  defp drop_old_check(socket, params_map) do
+    before = socket.assigns[:params] || %{}
+
+    if Enum.any?(["format_selector", "format_selector_enabled"], &(before[&1] != params_map[&1])),
+      do: assign(socket, format_check: nil),
+      else: socket
+  end
+
+  # The newest video from a source with this profile, or else from any source
+  defp assign_check_url(socket),
+    do: assign(socket, check_url: Map.get(socket.assigns.preview_video, :original_url) || "")
+
+  # A link to someone else's video has no source, so it gets the default video client and no cookies
+  defp check_source(url, %MediaItem{original_url: url, source: source}), do: source
+  defp check_source(_url, _video), do: nil
 
   # Errors show for what the person has changed, and for everything once they try to save,
   # so a fresh form doesn't open covered in "can't be blank"
@@ -247,8 +312,11 @@ defmodule PinchflatWeb.MediaProfiles.MediaProfileFormLive do
 
   defp uses_advanced?(params_map) do
     params_map["redownload_delay_days"] not in [nil, ""] or params_map["audio_track"] not in [nil, ""] or
-      params_map["format_selector"] not in [nil, ""] or params_map["download_auto_subs"] == "true"
+      params_map["format_selector"] not in [nil, ""] or custom_format?(params_map) or
+      params_map["download_auto_subs"] == "true"
   end
+
+  defp custom_format?(params_map), do: params_map["format_selector_enabled"] == "true"
 
   defp taken_names(except_id) do
     Repo.all(
@@ -386,7 +454,12 @@ defmodule PinchflatWeb.MediaProfiles.MediaProfileFormLive do
             for="media_profile_preferred_resolution"
             help="The best available up to this. Audio only keeps just the sound."
           >
-            <.select_control field={@form[:preferred_resolution]} options={resolution_options()} />
+            <.select_control
+              field={@form[:preferred_resolution]}
+              options={resolution_options()}
+              disabled={custom_format?(@params)}
+            />
+            <.replaced_by_format :if={custom_format?(@params)} audio_only={@params["preferred_resolution"] == "audio"} />
           </.settings_row>
           <.settings_row label="File type" for="media_profile_media_container" help={container_help(@params)}>
             <.select_control field={@form[:media_container]} options={container_options(@params)} />
@@ -406,14 +479,27 @@ defmodule PinchflatWeb.MediaProfiles.MediaProfileFormLive do
               placeholder="Original"
               spellcheck="false"
               phx-debounce="300"
+              disabled={custom_format?(@params)}
             />
+            <.replaced_by_format :if={custom_format?(@params)} />
           </.settings_row>
           <.settings_row
             :if={@show_advanced}
             label="Custom format"
-            for="media_profile_format_selector"
+            for="media_profile_format_selector_enabled"
             help="For yt-dlp users: a format selector, as you'd give to -f. Used instead of the resolution, audio language and preferred codecs. End it with /best, or videos without a match fail to download."
           >
+            <label class="mb-3 flex w-fit cursor-pointer items-center gap-2 text-sm font-medium text-fg">
+              <input type="hidden" name={@form[:format_selector_enabled].name} value="false" />
+              <input
+                type="checkbox"
+                id="media_profile_format_selector_enabled"
+                name={@form[:format_selector_enabled].name}
+                value="true"
+                checked={custom_format?(@params)}
+                class="h-4 w-4 rounded border-line bg-surface-2 text-accent focus:ring-0"
+              /> Use a custom format
+            </label>
             <input
               type="text"
               id="media_profile_format_selector"
@@ -421,11 +507,14 @@ defmodule PinchflatWeb.MediaProfiles.MediaProfileFormLive do
               value={@form[:format_selector].value}
               class="pf-input font-mono text-sm"
               placeholder="bestvideo[height<=1080]+bestaudio/best"
+              aria-label="Format selector"
               spellcheck="false"
               autocapitalize="off"
               phx-debounce="300"
+              disabled={!custom_format?(@params)}
             />
             <.field_errors field={@form[:format_selector]} />
+            <.format_check :if={custom_format?(@params)} url={@check_url} result={@format_check} />
           </.settings_row>
           <.settings_row
             :if={@show_advanced}
@@ -656,6 +745,9 @@ defmodule PinchflatWeb.MediaProfiles.MediaProfileFormLive do
         </div>
       </.form>
 
+      <%!-- The test's own form, so that Enter in its link box runs the test and doesn't save the profile --%>
+      <form id="format-check-form" phx-change="check_url" phx-submit="check_format"></form>
+
       <.card :if={@live_action == :edit} title="Delete profile" class="mt-6" id="danger-card">
         <div
           :if={@source_count > 0}
@@ -693,13 +785,74 @@ defmodule PinchflatWeb.MediaProfiles.MediaProfileFormLive do
     """
   end
 
+  attr :audio_only, :boolean, default: false
+
+  defp replaced_by_format(assigns) do
+    ~H"""
+    <p class="mt-1.5 text-[13px] text-muted">
+      {if @audio_only,
+        do: "The custom format picks the file. Only its sound is kept.",
+        else: "Not used: the custom format decides this."}
+    </p>
+    """
+  end
+
+  attr :url, :string, required: true
+  attr :result, :any, required: true
+
+  defp format_check(assigns) do
+    ~H"""
+    <div class="mt-4 flex flex-col gap-2" id="format-check">
+      <label for="check_url" class="text-[13px] text-muted">
+        Try it on a video. This only looks, it doesn't download anything.
+      </label>
+      <div class="flex items-center gap-2">
+        <input
+          type="text"
+          inputmode="url"
+          id="check_url"
+          name="check_url"
+          value={@url}
+          form="format-check-form"
+          class="pf-input min-w-0 flex-1 text-sm"
+          placeholder="https://www.youtube.com/watch?v=..."
+          spellcheck="false"
+          autocapitalize="off"
+          phx-debounce="300"
+        />
+        <button
+          type="submit"
+          form="format-check-form"
+          id="check-format"
+          disabled={@result == :checking}
+          class={[small_button(), "shrink-0 disabled:opacity-60"]}
+        >
+          {if @result == :checking, do: "Testing…", else: "Test"}
+        </button>
+      </div>
+      <div id="format-check-result" role="status" class="text-[13px] leading-5">
+        <%= case @result do %>
+          <% {:ok, found} -> %>
+            <p class="font-medium text-ok">Works: {found.picked}.</p>
+            <p :if={found.warning} class="text-warn">{found.warning}</p>
+            <p class="text-muted">“{found.title}” · yt-dlp format {found.formats}</p>
+          <% {:error, message} -> %>
+            <p class="text-bad">{message}</p>
+          <% _ -> %>
+        <% end %>
+      </div>
+    </div>
+    """
+  end
+
   attr :field, Phoenix.HTML.FormField, required: true
   attr :options, :list, required: true
+  attr :disabled, :boolean, default: false
 
   defp select_control(assigns) do
     ~H"""
     <div class="relative max-w-md">
-      <select id={@field.id} name={@field.name} class="pf-input appearance-none pr-9">
+      <select id={@field.id} name={@field.name} class="pf-input appearance-none pr-9" disabled={@disabled}>
         {Phoenix.HTML.Form.options_for_select(@options, @field.value)}
       </select>
       <.icon

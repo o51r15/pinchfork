@@ -30,9 +30,11 @@ defmodule PinchflatWeb.MediaProfileControllerTest do
     end
 
     test "says when a profile uses a custom format", %{conn: conn} do
-      media_profile_fixture(format_selector: "worst")
-
+      profile = media_profile_fixture(format_selector: "worst", format_selector_enabled: true)
       assert conn |> get(~p"/media_profiles") |> html_response(200) =~ "Custom format"
+
+      Repo.update!(Ecto.Changeset.change(profile, format_selector_enabled: false))
+      refute conn |> get(~p"/media_profiles") |> html_response(200) =~ "Custom format"
     end
   end
 

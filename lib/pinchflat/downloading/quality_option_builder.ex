@@ -18,7 +18,8 @@ defmodule Pinchflat.Downloading.QualityOptionBuilder do
   That includes the sorting: yt-dlp ranks `best` and `worst` by it, so with ours left in, the
   selector would pick something else than it does in yt-dlp itself.
   """
-  def build(%MediaProfile{format_selector: selector} = media_profile) when is_binary(selector) do
+  def build(%MediaProfile{format_selector_enabled: true, format_selector: selector} = media_profile)
+      when is_binary(selector) do
     container_options(media_profile) ++ [format: selector]
   end
 

@@ -38,6 +38,23 @@ defmodule Pinchflat.Downloading.DownloadOptionBuilder do
   end
 
   @doc """
+  Builds the options to try a custom format on one video without downloading it: the ones a
+  download gets that have a say in which formats there are and which is picked.
+
+  returns [Keyword.t()]
+  """
+  def build_format_check_options(selector, media_profile_id, %Source{} = source) do
+    [:simulate, :skip_download, :no_playlist, playlist_items: 1, format: selector] ++
+      client_override_options(source) ++
+      pot_provider_options() ++
+      config_file_options([
+        source.id && "source-#{source.id}-config.txt",
+        media_profile_id && "media-profile-#{media_profile_id}-config.txt",
+        "base-config.txt"
+      ])
+  end
+
+  @doc """
   Builds the output path for yt-dlp to download media based on the given source's
   or media_item's media profile. Uses the source's override output path template if it exists.
 
@@ -165,18 +182,22 @@ defmodule Pinchflat.Downloading.DownloadOptionBuilder do
   # This is put here instead of the CommandRunner module because it should only
   # be applied to downloading - if it were in CommandRunner it would apply to
   # all yt-dlp commands (like indexing)
-  defp config_file_options(media_item) do
-    base_dir = Path.join(Application.get_env(:pinchflat, :extras_directory), "yt-dlp-configs")
+  defp config_file_options(%MediaItem{} = media_item) do
     # Ordered by priority - when files set the same option, yt-dlp goes with the first file.
     # What we pass on the command line ourselves always beats all of them.
-    filenames = [
+    config_file_options([
       "media-item-#{media_item.id}-config.txt",
       "source-#{media_item.source_id}-config.txt",
       "media-profile-#{media_item.source.media_profile_id}-config.txt",
       "base-config.txt"
-    ]
+    ])
+  end
+
+  defp config_file_options(filenames) do
+    base_dir = Path.join(Application.get_env(:pinchflat, :extras_directory), "yt-dlp-configs")
 
     filenames
+    |> Enum.filter(& &1)
     |> Enum.map(&Path.join(base_dir, &1))
     |> Enum.filter(&FSUtils.exists_and_nonempty?/1)
     |> Enum.map(&{:config_locations, &1})

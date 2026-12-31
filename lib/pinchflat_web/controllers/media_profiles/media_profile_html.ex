@@ -4,7 +4,7 @@ defmodule PinchflatWeb.MediaProfiles.MediaProfileHTML do
   embed_templates "media_profile_html/*"
 
   def quality_label(%{preferred_resolution: :audio}), do: "Audio only"
-  def quality_label(%{format_selector: selector}) when is_binary(selector), do: "Custom format"
+  def quality_label(%{format_selector_enabled: true}), do: "Custom format"
   def quality_label(%{preferred_resolution: resolution}), do: resolution
 
   def frieldly_sponsorblock_categories do
