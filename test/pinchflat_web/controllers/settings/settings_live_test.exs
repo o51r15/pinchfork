@@ -147,10 +147,10 @@ defmodule PinchflatWeb.Settings.SettingsLiveTest do
           %{name: "cookies.txt", content: @cookie_file, type: "text/plain"}
         ])
 
-      render_upload(upload, "cookies.txt")
+      upload_at_once(upload, "cookies.txt")
 
-      assert File.read!(cookies_path()) == @cookie_file
       html = render(view)
+      assert File.read!(cookies_path()) == @cookie_file
       assert html =~ "Cookies file saved."
       assert html =~ "Replace file"
     end
@@ -439,6 +439,16 @@ defmodule PinchflatWeb.Settings.SettingsLiveTest do
 
       assert Settings.get!(:onboarding)
     end
+  end
+
+  # The page takes the file as soon as it's there, and closes the upload. LiveView's test client
+  # crashes when it hears that first, though the file did arrive. What was saved is checked after.
+  defp upload_at_once(upload, name) do
+    render_upload(upload, name)
+  catch
+    :exit,
+    {{:function_clause, [{Phoenix.LiveViewTest.UploadClient, :handle_info, [{:socket_close, _, _} | _], _} | _]}, _} ->
+      :ok
   end
 
   defp cookies_path do
