@@ -78,6 +78,9 @@ defmodule Pinchflat.Settings.Setting do
 
     # A backup every day. See Backups.AutomaticBackupWorker.
     field :automatic_backups, :boolean, default: true
+
+    # The browser extension that keeps the cookies up to date. See YtDlp.CookieLink.
+    field :cookie_link, :map
   end
 
   @doc false

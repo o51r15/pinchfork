@@ -84,6 +84,7 @@ defmodule PinchflatWeb.Router do
     get "/settings", Settings.SettingController, :show
     get "/app_info", Settings.SettingController, :app_info
     get "/download_logs", Settings.SettingController, :download_logs
+    get "/settings/youtube/extension", Cookies.CookieController, :download_extension
 
     get "/system/status", System.SystemController, :status
     post "/system/test_po_token", System.SystemController, :test_po_token
@@ -118,11 +119,13 @@ defmodule PinchflatWeb.Router do
     end
   end
 
-  # No auth or CSRF protection for the health check endpoint
+  # No sign-in or CSRF protection for these
   scope "/", PinchflatWeb do
     pipe_through :api
 
     get "/healthcheck", HealthController, :check, log: false
+    # The browser extension has a key of its own, which the controller checks
+    post "/api/cookies", Cookies.CookieController, :update
   end
 
   scope "/dev" do

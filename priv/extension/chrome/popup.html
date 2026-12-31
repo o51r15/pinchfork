@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <style>
+      :root {
+        color-scheme: light dark;
+      }
+      body {
+        width: 260px;
+        margin: 0;
+        padding: 16px;
+        font:
+          14px/1.45 system-ui,
+          sans-serif;
+      }
+      h1 {
+        margin: 0 0 8px;
+        font-size: 15px;
+      }
+      p {
+        margin: 0 0 12px;
+      }
+      small {
+        display: block;
+        margin-top: 12px;
+        overflow-wrap: anywhere;
+        opacity: 0.7;
+      }
+      button {
+        padding: 7px 14px;
+        border: 0;
+        border-radius: 8px;
+        background: #0f766e;
+        color: #ffffff;
+        font: inherit;
+        font-weight: 600;
+        cursor: pointer;
+      }
+      button:disabled {
+        opacity: 0.6;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>Pinchfork Cookies</h1>
+    <p id="status" role="status">Checking…</p>
+    <button id="sync" type="button">Update now</button>
+    <small id="address"></small>
+    <script src="popup.js"></script>
+  </body>
+</html>

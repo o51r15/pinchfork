@@ -1,0 +1,51 @@
+defmodule PinchflatWeb.Cookies.CookieController do
+  use PinchflatWeb, :controller
+
+  alias Pinchflat.YtDlp.CookieLink
+  alias Pinchflat.YtDlp.CookieExtension
+
+  @salt "cookie extension address"
+  @link_max_age_seconds 24 * 60 * 60
+
+  @doc """
+  The download link's proof that it's from our own page. Downloading replaces the key and puts the
+  address in the extension, so another site mustn't be able to make this link.
+  """
+  def sign_address(address), do: Phoenix.Token.sign(PinchflatWeb.Endpoint, @salt, address)
+
+  def download_extension(conn, %{"for" => signed}) do
+    with {:ok, address} <- Phoenix.Token.verify(PinchflatWeb.Endpoint, @salt, signed, max_age: @link_max_age_seconds),
+         {:ok, zip} <- CookieExtension.build_zip(address, CookieLink.create_key()) do
+      conn
+      |> put_resp_header("cache-control", "no-store")
+      |> send_download({:binary, zip}, filename: "pinchfork-cookies.zip")
+    else
+      _ -> try_again(conn)
+    end
+  end
+
+  def download_extension(conn, _params), do: try_again(conn)
+
+  @doc """
+  Where the extension sends the cookies. It isn't signed in to Pinchfork; its key is checked instead.
+  """
+  def update(conn, params) do
+    key =
+      case get_req_header(conn, "authorization") do
+        ["Bearer " <> key] -> key
+        _ -> nil
+      end
+
+    case CookieLink.receive(key, params) do
+      :ok -> json(conn, %{ok: true, version: CookieExtension.version()})
+      {:error, :unauthorized} -> conn |> put_status(:unauthorized) |> json(%{error: "unlinked"})
+      {:error, :invalid} -> conn |> put_status(:unprocessable_entity) |> json(%{error: "no usable YouTube cookies"})
+    end
+  end
+
+  defp try_again(conn) do
+    conn
+    |> put_flash(:error, "That download link has expired. Try it again.")
+    |> redirect(to: ~p"/settings/youtube")
+  end
+end

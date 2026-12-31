@@ -415,4 +415,55 @@ defmodule PinchflatWeb.Settings.SettingsLiveTest do
   defp cookies_path do
     Path.join(Application.get_env(:pinchflat, :extras_directory), "cookies.txt")
   end
+
+  describe "auto import" do
+    alias Pinchflat.YtDlp.CookieLink
+
+    setup do
+      File.mkdir_p!(Path.dirname(CookieLink.cookies_path()))
+      on_exit(fn -> File.rm(CookieLink.cookies_path()) end)
+    end
+
+    test "goes from download to working without a reload", %{conn: conn} do
+      {:ok, view, html} = live(conn, ~p"/settings/youtube")
+      assert html =~ "Load unpacked"
+      assert html =~ "Manual import"
+      refute html =~ "Waiting for the extension"
+
+      [_, link] = Regex.run(~r{href="([^"]*/settings/youtube/extension[^"]*)"}, html)
+      {:ok, files} = conn |> get(link) |> response(200) |> :zip.unzip([:memory])
+      {_, config} = Enum.find(files, fn {name, _} -> to_string(name) =~ "config.json" end)
+      %{"address" => address, "key" => key} = Jason.decode!(config)
+      assert address =~ ~r"^http://[^/]+$"
+      assert render(view) =~ "Waiting for the extension"
+
+      cookie = %{"domain" => ".youtube.com", "path" => "/", "name" => "LOGIN_INFO", "value" => "x"}
+      version = Pinchflat.YtDlp.CookieExtension.version()
+      CookieLink.receive(key, %{"signed_in" => true, "version" => version, "cookies" => [cookie]})
+
+      html = render(view)
+      assert html =~ "Last heard from"
+      assert has_element?(view, "#auto-import-replaces")
+      refute html =~ "Load unpacked"
+      refute has_element?(view, "#extension-outdated")
+
+      CookieLink.receive(key, %{"signed_in" => false, "version" => "0.1.0"})
+      assert render(view) =~ "Signed out of YouTube"
+      assert has_element?(view, "#extension-outdated")
+
+      view |> element("#auto-import button", "Unlink") |> render_click()
+      assert render(view) =~ "Load unpacked"
+      assert CookieLink.receive(key, %{"signed_in" => false}) == {:error, :unauthorized}
+    end
+
+    test "the update button is only there in the browser that has the extension", %{conn: conn} do
+      CookieLink.create_key()
+      {:ok, view, _html} = live(conn, ~p"/settings/youtube")
+      refute has_element?(view, "#auto-import button", "Update now")
+
+      view |> element("#auto-import") |> render_hook("extension_found", %{version: "1.0.0"})
+      view |> element("#auto-import button", "Update now") |> render_click()
+      assert_push_event(view, "sync-cookies", %{})
+    end
+  end
 end

@@ -21,6 +21,9 @@ defmodule PinchflatWeb.Settings.SettingsLive do
   alias Pinchflat.YtDlp.PoTokenServer
   alias PinchflatWeb.Sources.SourceHTML
   alias Pinchflat.Lifecycle.Notifications.Notifier
+  alias Pinchflat.YtDlp.CookieLink
+  alias Pinchflat.YtDlp.CookieExtension
+  alias PinchflatWeb.Cookies.CookieController
 
   # page => {title, fields that page may save}
   @pages %{
@@ -84,7 +87,8 @@ defmodule PinchflatWeb.Settings.SettingsLive do
        notify_test: nil,
        event_tests: %{},
        show_advanced: false,
-       password_errors: %{}
+       password_errors: %{},
+       extension_here: nil
      )
      |> allow_upload(:cookies,
        accept: ~w(.txt),
@@ -96,12 +100,12 @@ defmodule PinchflatWeb.Settings.SettingsLive do
   end
 
   @impl true
-  def handle_params(%{"page" => page}, _uri, socket) when is_map_key(@pages, page) do
+  def handle_params(%{"page" => page}, uri, socket) when is_map_key(@pages, page) do
     {title, _fields} = @pages[page]
 
     {:noreply,
      socket
-     |> assign(page: page, page_title: title, current_path: "/settings/#{page}")
+     |> assign(page: page, page_title: title, current_path: "/settings/#{page}", address: address(uri))
      |> reset_form()
      |> load_page(page)}
   end
@@ -111,7 +115,16 @@ defmodule PinchflatWeb.Settings.SettingsLive do
   end
 
   defp load_page(socket, "youtube") do
+    # Once, however often the page is loaded again after a save
+    if connected?(socket) and !socket.assigns[:cookie_link_heard], do: CookieLink.subscribe()
+
     socket
+    |> assign(
+      cookie_link_heard: connected?(socket),
+      cookie_link: CookieLink.status(),
+      # For a day; made again each time the page opens
+      extension_link: ~p"/settings/youtube/extension?#{[for: CookieController.sign_address(socket.assigns.address)]}"
+    )
     |> assign(
       fast_index_count: count_sources(:fast_index),
       cookie_source_count: count_sources(:cookies),
@@ -230,6 +243,21 @@ defmodule PinchflatWeb.Settings.SettingsLive do
          |> assign(api_key_test: :testing)
          |> start_async(:api_key_test, fn -> youtube_api().test_api_key(key) end)}
     end
+  end
+
+  def handle_event("extension_found", %{"version" => version}, socket) do
+    {:noreply, assign(socket, extension_here: to_string(version))}
+  end
+
+  def handle_event("sync_cookies", _params, socket), do: {:noreply, push_event(socket, "sync-cookies", %{})}
+
+  def handle_event("unlink_extension", _params, socket) do
+    CookieLink.unlink()
+
+    {:noreply,
+     socket
+     |> assign(cookie_link: nil)
+     |> put_flash(:info, "Unlinked. You can remove the extension from your browser too.")}
   end
 
   def handle_event("cookies_selected", _params, socket), do: {:noreply, socket}
@@ -374,6 +402,11 @@ defmodule PinchflatWeb.Settings.SettingsLive do
     else
       socket
     end
+  end
+
+  @impl true
+  def handle_info(:cookie_link_changed, socket) do
+    {:noreply, assign(socket, cookie_link: CookieLink.status(), cookies: cookie_status())}
   end
 
   @impl true
@@ -691,7 +724,16 @@ defmodule PinchflatWeb.Settings.SettingsLive do
       <:actions>
         <.docs_link href="https://github.com/o51r15/pinchfork/wiki/YouTube-Cookies" />
       </:actions>
-      <.settings_row label="cookies.txt" help="Export it in Netscape format from a browser that's signed in to YouTube.">
+      <.auto_import
+        link={@cookie_link}
+        extension_here={@extension_here}
+        extension_link={@extension_link}
+        encrypted={String.starts_with?(@address, "https://")}
+      />
+      <.settings_row
+        label="Manual import"
+        help="Export a cookies.txt in Netscape format from a browser that's signed in to YouTube, and upload it here."
+      >
         <div class="flex flex-wrap items-center gap-2">
           <.status_chip :if={@cookies.present? and @cookies.youtube?} kind={:ok}>Saved</.status_chip>
           <.status_chip :if={@cookies.present? and not @cookies.youtube?} kind={:warn}>
@@ -721,6 +763,9 @@ defmodule PinchflatWeb.Settings.SettingsLive do
             Used by {@cookie_source_count} {pluralize(@cookie_source_count, "source")}
           </span>
         </form>
+        <p :if={@cookie_link && @cookie_link.last_sync_at} class="mt-2 text-[13px] text-muted" id="auto-import-replaces">
+          Auto import is on, so the extension replaces this file. Unlink it to use your own.
+        </p>
         <p :for={err <- upload_problems(@uploads.cookies)} class="mt-2 text-sm text-bad">{err}</p>
       </.settings_row>
     </.card>
@@ -1138,6 +1183,83 @@ defmodule PinchflatWeb.Settings.SettingsLive do
     """
   end
 
+  attr :link, :any, required: true
+  attr :extension_here, :any, required: true
+  attr :extension_link, :string, required: true
+  attr :encrypted, :boolean, required: true
+
+  # Three states: nothing yet, downloaded but not heard from, and working
+  defp auto_import(assigns) do
+    assigns =
+      assign(assigns,
+        working?: assigns.link != nil and assigns.link.last_sync_at != nil,
+        newest: CookieExtension.version()
+      )
+
+    ~H"""
+    <.settings_row
+      label="Auto import"
+      help="A small browser extension that sends your YouTube cookies here, and again whenever they change. For Chrome, Edge and Brave on a computer."
+    >
+      <div id="auto-import" phx-hook="cookie-extension">
+        <div :if={@link} class="mb-2.5 flex flex-wrap items-center gap-2">
+          <.status_chip :if={@working? and @link.signed_in} kind={:ok}>On</.status_chip>
+          <.status_chip :if={@working? and not @link.signed_in} kind={:warn}>Signed out of YouTube</.status_chip>
+          <.status_chip :if={not @working?}>Waiting for the extension</.status_chip>
+          <span :if={@working?} class="text-xs text-muted">Last heard from {ago(@link.last_sync_at)}</span>
+        </div>
+        <p :if={@working? and not @link.signed_in} class="mb-2.5 text-[13px] text-warn">
+          That browser isn't signed in to YouTube. Sign in there and this updates by itself. Until then, the cookies Pinchfork has stay as they are.
+        </p>
+
+        <div class="flex flex-wrap items-center gap-2">
+          <button :if={@link && @extension_here} type="button" phx-click="sync_cookies" class={small_button()}>
+            <.icon name="hero-arrow-path-mini" class="h-4 w-4" /> Update now
+          </button>
+          <.link :if={not @working?} href={@extension_link} class={small_button()} id="download-extension">
+            <.icon name="hero-arrow-down-tray-mini" class="h-4 w-4" />
+            {if @link, do: "Download it again", else: "Download the extension"}
+          </.link>
+          <button
+            :if={@link}
+            type="button"
+            phx-click="unlink_extension"
+            data-confirm="Unlink the extension? It can't update your cookies any more. The ones you have stay."
+            class="inline-flex h-8 items-center rounded-lg px-3 text-[13px] font-semibold text-bad hover:bg-bad/10"
+          >
+            Unlink
+          </button>
+        </div>
+
+        <p :if={@working? and @link.version != @newest} class="mt-2 text-[13px] text-muted" id="extension-outdated">
+          Version {@newest} of the extension is out. <.link
+            href={@extension_link}
+            class="font-medium text-accent hover:underline"
+          >Download it</.link>, and replace the old one the same way you installed it.
+        </p>
+
+        <ol :if={not @working?} class="mt-3 list-decimal space-y-1 pl-5 text-[13px] leading-5 text-fg">
+          <li>Download it and unzip it. Keep the folder: the browser runs the extension from there.</li>
+          <li>
+            Open <code class="font-mono">chrome://extensions</code> and turn on <strong>Developer mode</strong>, top right.
+          </li>
+          <li>
+            Choose <strong>Load unpacked</strong> and pick the <code class="font-mono">pinchfork-cookies</code> folder.
+          </li>
+          <li>Sign in to YouTube in that browser, if you aren't yet. This page shows when it works.</li>
+        </ol>
+        <p class="mt-3 text-[13px] text-muted">
+          Use a spare Google account: YouTube sometimes blocks accounts that download a lot. The extension has its own key
+          inside, so don't share the file.
+        </p>
+        <p :if={not @encrypted} class="mt-1.5 text-[13px] text-muted" id="not-encrypted">
+          This address isn't encrypted (http). Only use this at home or over a VPN like Tailscale.
+        </p>
+      </div>
+    </.settings_row>
+    """
+  end
+
   attr :result, :any, required: true
 
   defp test_result(assigns) do
@@ -1292,8 +1414,19 @@ defmodule PinchflatWeb.Settings.SettingsLive do
     end
   end
 
-  defp cookies_path do
-    Path.join(Application.get_env(:pinchflat, :extras_directory), "cookies.txt")
+  defp cookies_path, do: CookieLink.cookies_path()
+
+  # How this browser reaches Pinchfork, without the page: http://192.168.1.5:8945
+  defp address(uri) do
+    uri |> URI.parse() |> Map.merge(%{path: base_path(), query: nil, fragment: nil}) |> URI.to_string()
+  end
+
+  # Set when a reverse proxy has Pinchfork in a subfolder
+  defp base_path do
+    case String.trim_trailing(~p"/", "/") do
+      "" -> nil
+      path -> path
+    end
   end
 
   defp first_api_key(nil), do: nil

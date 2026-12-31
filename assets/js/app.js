@@ -50,6 +50,17 @@ let liveSocket = new LiveSocket(document.body.dataset.socketPath, Socket, {
     }
   },
   hooks: {
+    // Settings › YouTube Access: whether the cookie extension is in this browser, and its button
+    'cookie-extension': {
+      mounted() {
+        const version = document.documentElement.dataset.cookieExtension
+        if (version) this.pushEvent('extension_found', { version })
+
+        this.handleEvent('sync-cookies', () =>
+          document.dispatchEvent(new CustomEvent('pinchfork:sync-cookies'))
+        )
+      }
+    },
     'supress-enter-submission': {
       mounted() {
         this.el.addEventListener('keypress', (event) => {
