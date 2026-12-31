@@ -7,6 +7,8 @@ defmodule Pinchflat.YtDlp.CookieCheckTest do
   setup do
     path = CookieLink.cookies_path()
     File.mkdir_p!(Path.dirname(path))
+    # Another test may have left one
+    File.rm(path)
     on_exit(fn -> File.rm(path) end)
 
     %{path: path}

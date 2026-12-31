@@ -8,7 +8,9 @@ defmodule PinchflatWeb.Cookies.CookieControllerTest do
   @address "http://192.168.1.5:8946"
 
   setup do
+    # Another test may have left one
     File.mkdir_p!(Path.dirname(CookieLink.cookies_path()))
+    File.write!(CookieLink.cookies_path(), "")
     on_exit(fn -> File.rm(CookieLink.cookies_path()) end)
   end
 
@@ -68,7 +70,7 @@ defmodule PinchflatWeb.Cookies.CookieControllerTest do
       key = CookieLink.create_key()
 
       assert %{"error" => "confirm"} = conn |> send_cookies(key, body) |> json_response(409)
-      refute File.exists?(CookieLink.cookies_path())
+      assert File.read!(CookieLink.cookies_path()) == ""
 
       answer = conn |> send_cookies(key, Map.put(body, :confirm, "me@example.com")) |> json_response(200)
       assert answer == %{"ok" => true, "version" => CookieExtension.version(), "account" => "me@example.com"}
