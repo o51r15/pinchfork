@@ -3,8 +3,10 @@ name: Build for Windows
 # Compiles, tests and builds a release on Windows. It publishes nothing.
 on:
   push:
-    # Not on every push: it takes 15 minutes. It runs once the rest is done, before a release, by
-    # pushing next to the windows branch or with the Run workflow button.
+    # Windows only gets official releases, so this doesn't run for :dev. Pushing next to the
+    # windows branch tries it out before the release is tagged.
+    tags:
+      - 'v*'
     branches:
       - windows
   workflow_dispatch:
