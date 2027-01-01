@@ -28,7 +28,7 @@
           />
           <div class="min-w-0 flex-1">
             <p class="font-medium text-fg">
-              <.highlight_search_terms text={result.matching_title || result.title} />
+              <.highlight_search_terms text={StringUtils.display_title(result.matching_title || result.title)} />
             </p>
             <p :if={excerpt(result)} class="mt-1 line-clamp-2 text-sm text-muted">
               <.highlight_search_terms text={excerpt(result)} />

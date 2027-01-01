@@ -26,6 +26,22 @@ defmodule Pinchflat.Utils.StringUtils do
   end
 
   @doc """
+  A video's title as it's shown to people. Some videos have a title that is nothing
+  but invisible characters (the Hangul filler, zero-width spaces and the like), which
+  passes as "not blank" but leaves nothing to read or click. Those, and a missing
+  title, come back as "(no title)".
+
+  Returns binary()
+  """
+  def display_title(title) when is_binary(title) do
+    if Regex.match?(~r/\A[\s\p{Z}\p{Cf}\p{Cc}\x{115F}\x{1160}\x{3164}\x{FFA0}\x{2800}]*\z/u, title),
+      do: "(no title)",
+      else: title
+  end
+
+  def display_title(_), do: "(no title)"
+
+  @doc """
   Wraps a string in double braces. Useful as a UI helper now that
   LiveView 1.0.0 allows `{}` for interpolation so now we can't use braces
   directly in the view.

@@ -89,7 +89,7 @@ defmodule Pinchflat.Pages.JobTableLive do
   defp task_to_record_name(%Task{} = task) do
     case task do
       %Task{source: source} when source != nil -> source.custom_name
-      %Task{media_item: mi} when mi != nil -> mi.title
+      %Task{media_item: mi} when mi != nil -> StringUtils.display_title(mi.title)
       _ -> "Unknown Record"
     end
   end

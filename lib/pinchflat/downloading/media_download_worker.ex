@@ -14,6 +14,7 @@ defmodule Pinchflat.Downloading.MediaDownloadWorker do
   alias Pinchflat.Repo
   alias Pinchflat.Media
   alias Pinchflat.Health.Monitor
+  alias Pinchflat.Utils.StringUtils
   alias Pinchflat.YtDlp.ErrorText
   alias Pinchflat.Media.FileSyncing
   alias Pinchflat.Downloading.MediaDownloader
@@ -165,7 +166,7 @@ defmodule Pinchflat.Downloading.MediaDownloadWorker do
   end
 
   # "Title (Source)" for notifications
-  defp item_text(media_item), do: "#{media_item.title} (#{media_item.source.custom_name})"
+  defp item_text(media_item), do: "#{StringUtils.display_title(media_item.title)} (#{media_item.source.custom_name})"
 
   # The first line of yt-dlp's error, without its "ERROR: [youtube] <id>:" prefix
   defp short_error(message) do

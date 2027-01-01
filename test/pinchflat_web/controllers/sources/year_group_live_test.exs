@@ -44,6 +44,26 @@ defmodule PinchflatWeb.Sources.YearGroupLiveTest do
     assert has_element?(view, "#page-size-2024 option[value=\"all\"]")
   end
 
+  test "the date opens the video too, not only the title", %{conn: conn} do
+    source = source_fixture()
+    item = media_item_fixture(source_id: source.id, title: "A video", uploaded_at: ~U[2024-05-01 00:00:00Z])
+
+    {:ok, view, _html} = open(conn, source)
+
+    path = "/sources/#{source.id}/media/#{item.id}"
+    assert has_element?(view, ~s(td a[href="#{path}"]), "1 May")
+    assert has_element?(view, ~s(td a[href="#{path}"]), "A video")
+  end
+
+  test "a video whose title is invisible still has something to click", %{conn: conn} do
+    source = source_fixture()
+    item = media_item_fixture(source_id: source.id, title: "\u3164", uploaded_at: ~U[2024-05-01 00:00:00Z])
+
+    {:ok, view, _html} = open(conn, source)
+
+    assert has_element?(view, ~s(td a[href="/sources/#{source.id}/media/#{item.id}"]), "(no title)")
+  end
+
   test "a video that failed for good says Failed, not Turned off", %{conn: conn} do
     source = source_fixture()
 

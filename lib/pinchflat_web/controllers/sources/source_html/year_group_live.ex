@@ -168,7 +168,11 @@ defmodule PinchflatWeb.Sources.YearGroupLive do
                       @source.media_profile
                     ) %>
                   <tr class="border-b border-line/60 transition-colors last:border-0 hover:bg-surface-2">
-                    <td class="whitespace-nowrap px-4 py-2 text-xs text-muted">{format_episode_date(item.uploaded_at)}</td>
+                    <td class="whitespace-nowrap px-4 py-2 text-xs text-muted">
+                      <.link href={~p"/sources/#{@source.id}/media/#{item.id}"} class="hover:text-accent">
+                        {format_episode_date(item.uploaded_at)}
+                      </.link>
+                    </td>
                     <td class="max-w-xs px-4 py-2">
                       <div class="flex min-w-0 items-center gap-1.5">
                         <.tooltip
@@ -183,7 +187,7 @@ defmodule PinchflatWeb.Sources.YearGroupLive do
                           href={~p"/sources/#{@source.id}/media/#{item.id}"}
                           class="block truncate text-fg hover:text-accent"
                         >
-                          {item.title}
+                          {StringUtils.display_title(item.title)}
                         </.link>
                       </div>
                     </td>

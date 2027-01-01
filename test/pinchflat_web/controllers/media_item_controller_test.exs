@@ -19,6 +19,15 @@ defmodule PinchflatWeb.MediaItemControllerTest do
       assert html =~ "Download now"
     end
 
+    test "a video whose title is invisible is headed (no title)", %{conn: conn} do
+      media_item = media_item_fixture(title: "\u3164")
+
+      conn = get(conn, ~p"/sources/#{media_item.source_id}/media/#{media_item.id}")
+
+      assert html_response(conn, 200) =~ ~r{<h1[^>]*>\s*\(no title\)\s*</h1>}
+      assert html_response(conn, 200) =~ ~r{<title[^>]*>[^<]*\(no title\)}
+    end
+
     test "renders the page when the media item has no description", %{conn: conn} do
       media_item = media_item_with_attachments(%{description: nil})
       html = conn |> get(~p"/sources/#{media_item.source_id}/media/#{media_item}") |> html_response(200)

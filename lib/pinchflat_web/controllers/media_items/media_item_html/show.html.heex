@@ -21,7 +21,9 @@
   </div>
 
   <div class="flex min-w-0 flex-1 flex-col gap-3">
-    <h1 class="text-xl font-semibold leading-snug tracking-tight text-fg">{@media_item.title}</h1>
+    <h1 class="text-xl font-semibold leading-snug tracking-tight text-fg">
+      {StringUtils.display_title(@media_item.title)}
+    </h1>
     <div class="flex flex-wrap items-center gap-1.5 text-xs text-muted" id="media-status">
       <.status_chip kind={elem(status_badge(@status), 1)}>{elem(status_badge(@status), 0)}</.status_chip>
       <.status_chip :if={@media_item.short_form_content}>Short</.status_chip>

@@ -8,6 +8,7 @@ defmodule PinchflatWeb.MediaItems.MediaItemController do
   alias Pinchflat.Media
   alias Pinchflat.Media.MediaItem
   alias Pinchflat.Media.SkipReason
+  alias Pinchflat.Utils.StringUtils
   alias Pinchflat.Downloading.MediaDownloadWorker
 
   def show(conn, %{"id" => id}) do
@@ -25,7 +26,7 @@ defmodule PinchflatWeb.MediaItems.MediaItemController do
       media_item: media_item,
       status: status(media_item),
       jobs: jobs,
-      page_title: media_item.title
+      page_title: StringUtils.display_title(media_item.title)
     )
   end
 

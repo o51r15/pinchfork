@@ -107,7 +107,7 @@ defmodule PinchflatWeb.Sources.StatusLive do
           <span class="min-w-0 truncate">
             Downloading
             <.link href={~p"/sources/#{@source.id}/media/#{@downloading.id}"} class="font-medium hover:underline">
-              {@downloading.title}
+              {StringUtils.display_title(@downloading.title)}
             </.link>
           </span>
           <span class="tabular shrink-0 text-muted">{Progress.text(@percent)}</span>

@@ -59,7 +59,7 @@ defmodule Pinchflat.Pages.HistoryTableLive do
           <:col :let={media_item} label="Title" class="max-w-xs">
             <div class="truncate">
               <.subtle_link href={~p"/sources/#{media_item.source_id}/media/#{media_item.id}"}>
-                {media_item.title}
+                {StringUtils.display_title(media_item.title)}
               </.subtle_link>
             </div>
             <p
