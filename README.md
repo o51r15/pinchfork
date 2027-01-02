@@ -77,6 +77,22 @@ curl -fsSL -o docker-compose.yml https://raw.githubusercontent.com/o51r15/pinchf
 docker compose up -d
 ```
 
+### Simple install: one container
+
+If you'd rather run a single container with no compose file, which is also how Unraid installs it, one command does it. The database and the token server run inside Pinchfork's own container, so there is nothing else to set up:
+
+```bash
+docker run -d --name pinchfork -p 8945:8945 \
+  -e ALL_IN_ONE=true -e PUID=1000 -e PGID=1000 -e TZ=America/New_York \
+  -v /path/to/config:/config \
+  -v /path/to/videos:/downloads \
+  ghcr.io/o51r15/pinchfork:dev
+```
+
+Then open **http://localhost:8945**. Settings and the database go in the config folder, videos in the other one. On Unraid, use `99` and `100` for `PUID` and `PGID`.
+
+This is new and in the `:dev` image for now; it moves to `:latest` with the next release. [One container on the wiki](https://github.com/o51r15/pinchfork/wiki/Development#one-container) has the details. Don't add `ALL_IN_ONE` to an install made with the compose file above: that one keeps its database in a container of its own.
+
 ### Saving videos somewhere else, and other choices
 
 Make a text file called `.env` next to `docker-compose.yml`, with only the lines you want:
