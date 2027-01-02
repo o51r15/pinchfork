@@ -6,6 +6,39 @@ stop() {
   exit 1
 }
 
+# The same rules as Pinchflat.Env: a blank variable counts as not set (a form with an empty box,
+# Unraid's for one, still passes it along), and anything is "on" except blank, false, 0, no, off.
+blank() { [ -z "$(printf %s "$1" | tr -d '[:space:]')" ]; }
+on() {
+  case "$(printf %s "$1" | tr -d '[:space:]' | tr '[:upper:]' '[:lower:]')" in
+    '' | false | 0 | no | off) return 1 ;;
+  esac
+}
+
+# ALL_IN_ONE=true runs everything in this one container: Pinchfork, its Postgres database and the
+# PO token server. Without it nothing below changes: the database and the token server are the
+# containers of their own from the example compose file.
+all_in_one=false
+on "$ALL_IN_ONE" && all_in_one=true
+
+PG_BIN=/usr/lib/postgresql/16/bin
+PG_DATA=/config/postgres
+PG_PASSWORD_FILE=/config/database_password
+PG_SOCKET=/tmp/pinchfork-postgres
+STOPPING=/tmp/pinchfork-stopping
+TOKEN_PLUGIN=/usr/local/share/pinchfork/yt-dlp-plugins/bgutil-ytdlp-pot-provider-rs
+
+if $all_in_one && [ "$(id -u)" = "0" ]; then
+  # Postgres refuses to run as root, so there has to be a user
+  if blank "${PUID}${PGID}"; then
+    PUID=1000
+    PGID=1000
+    export PUID PGID
+  elif [ "${PUID:-0}" = "0" ]; then
+    stop "With ALL_IN_ONE, PUID can't be 0: the database doesn't run as root. Use the user that owns your files, like 99 on Unraid or 1000."
+  fi
+fi
+
 # PUID and PGID say which user on the host should own the files. Started as root (the default),
 # hand the folders over to that user and carry on as them.
 if [ "$(id -u)" = "0" ] && [ -n "${PUID}${PGID}" ]; then
@@ -27,6 +60,8 @@ if [ "$(id -u)" = "0" ] && [ -n "${PUID}${PGID}" ]; then
       chown -R "$uid:$gid" /config /backups 2>/dev/null
       # New videos have to fit into the existing folders. The videos themselves keep their owner.
       find /downloads -type d ! -user "$uid" -exec chown "$uid:$gid" {} + 2>/dev/null
+      # The file the start-up check writes there, or a new PUID fails that check
+      [ -e /downloads/.keep ] && chown "$uid:$gid" /downloads/.keep 2>/dev/null
       [ -d /downloads-staging ] && chown -R "$uid:$gid" /downloads-staging 2>/dev/null
       [ -d /tmp/pinchflat ] && chown -R "$uid:$gid" /tmp/pinchflat 2>/dev/null
     fi
@@ -38,15 +73,255 @@ if [ "$(id -u)" = "0" ] && [ -n "${PUID}${PGID}" ]; then
   fi
 fi
 
+# --- ALL_IN_ONE: the database and the token server inside this container ---
+
+# initdb wants the user it runs as to have a name. PUID is often one this image has never heard of
+# (99 on Unraid), so lend it a name for that one command. Nothing else needs it.
+with_a_user_name() {
+  if getent passwd "$(id -u)" >/dev/null 2>&1; then
+    "$@"
+    return
+  fi
+
+  wrapper="$(ls /usr/lib/*/libnss_wrapper.so 2>/dev/null | head -n 1)"
+  names="$(mktemp -d)"
+  cat /etc/passwd >"$names/passwd"
+  cat /etc/group >"$names/group"
+  echo "pinchfork:x:$(id -u):$(id -g):Pinchfork:/tmp:/bin/false" >>"$names/passwd"
+  getent group "$(id -g)" >/dev/null 2>&1 || echo "pinchfork:x:$(id -g):" >>"$names/group"
+
+  LD_PRELOAD="$wrapper" NSS_WRAPPER_PASSWD="$names/passwd" NSS_WRAPPER_GROUP="$names/group" "$@"
+  status=$?
+  rm -rf "$names"
+  return $status
+}
+
+make_database() {
+  if [ -d "$PG_DATA" ] && [ -n "$(ls -A "$PG_DATA" 2>/dev/null)" ]; then
+    stop "The folder for the database, postgres in your config folder, has files in it but isn't a database. Move it away or empty it, and Pinchfork makes a new database."
+  fi
+
+  echo "Making the database. This happens once and takes a few seconds."
+  if [ ! -s "$PG_PASSWORD_FILE" ]; then
+    (umask 077 && head -c 24 /dev/urandom | base64 | tr -d '/+=\n' >"$PG_PASSWORD_FILE") ||
+      stop "Pinchfork can't write to the config folder. Check that it's there and that PUID can write to it."
+  fi
+
+  # Made next to its place and moved there when it's complete, so a start that was cut off
+  # halfway never leaves half a database behind.
+  #
+  # C.UTF-8 sorts by character code. It's what the postgres:16-alpine container from the compose
+  # file does in practice, and unlike a language's sorting rules it never changes under an index
+  # when this image moves to a newer Debian.
+  rm -rf "$PG_DATA.new"
+  if ! with_a_user_name "$PG_BIN/initdb" -D "$PG_DATA.new" -U pinchflat --pwfile="$PG_PASSWORD_FILE" \
+    --auth-host=scram-sha-256 --auth-local=scram-sha-256 -E UTF8 --locale=C.UTF-8 >/tmp/initdb.log 2>&1; then
+    cat /tmp/initdb.log >&2
+    rm -rf "$PG_DATA.new"
+    stop "The database couldn't be made. The lines above say why. Most often the config folder isn't writable for PUID, or the disk is full."
+  fi
+  rmdir "$PG_DATA" 2>/dev/null
+  mv "$PG_DATA.new" "$PG_DATA" || stop "The new database couldn't be moved into place in the config folder."
+}
+
+# Postgres restarts its own workers. This is for when the whole of it goes down, which should
+# only happen when the server runs out of memory.
+run_database() {
+  while [ ! -e "$STOPPING" ]; do
+    # Left behind when the container was cut off. Postgres takes the number in it for another
+    # Postgres that's still running when a different program has that number now, which in a
+    # container happens easily, and then refuses to start until the file is deleted by hand.
+    rm -f "$PG_DATA/postmaster.pid"
+
+    # max_parallel_workers_per_gather: parallel queries use /dev/shm, which is 64 MB in a
+    # container unless it was started with --shm-size, and fail when that runs out.
+    "$PG_BIN/postgres" -D "$PG_DATA" \
+      -c listen_addresses=127.0.0.1 -c port="$DB_PORT" \
+      -c unix_socket_directories="$PG_SOCKET" -c unix_socket_permissions=0700 \
+      -c max_parallel_workers_per_gather=0 -c log_checkpoints=off -c log_timezone=UTC
+
+    [ -e "$STOPPING" ] && break
+    echo "The database stopped by itself. Starting it again." >&2
+    sleep 2
+  done
+}
+
+# Downloads work without it most of the time, so it never holds anything up
+run_token_server() {
+  pause=1
+  while [ ! -e "$STOPPING" ]; do
+    # The shell writes "Terminated" when this is stopped. That goes nowhere, what the token
+    # server itself says still reaches the log.
+    {
+      HOME=/tmp RUST_LOG="${RUST_LOG:-warn}" bgutil-pot server --host 127.0.0.1 --port "$token_port" 2>&3 3>&- &
+      wait $!
+    } 3>&2 2>/dev/null
+
+    [ -e "$STOPPING" ] && break
+    echo "The token server stopped by itself. Starting it again in $pause seconds." >&2
+    sleep "$pause"
+    [ "$pause" -lt 60 ] && pause=$((pause * 2))
+  done
+}
+
+start_all_in_one() {
+  if ! blank "$DATABASE_URL" || ! blank "$DB_HOST"; then
+    stop "ALL_IN_ONE is on, so Pinchfork uses the database inside this container, but DATABASE_URL or DB_HOST points at another one. Remove ALL_IN_ONE to use that one, or remove DATABASE_URL and DB_HOST to use the one inside."
+  fi
+  [ "$(id -u)" = "0" ] && stop "With ALL_IN_ONE, Pinchfork can't run as root: the database doesn't. Set PUID and PGID to the user that owns your files."
+  [ -x "$PG_BIN/postgres" ] || stop "This image has no database inside it, so ALL_IN_ONE can't work here."
+
+  blank "$DB_PORT" && DB_PORT=5432
+  case "$DB_PORT" in
+    *[!0-9]*) stop "DB_PORT is set to \"${DB_PORT}\", but it has to be a number like 5432." ;;
+  esac
+  rm -f "$STOPPING"
+  mkdir -p "$PG_SOCKET" && chmod 700 "$PG_SOCKET"
+
+  [ -s "$PG_DATA/PG_VERSION" ] || make_database
+
+  version="$(cat "$PG_DATA/PG_VERSION")"
+  [ "$version" = "16" ] ||
+    stop "The database in your config folder was made by Postgres $version, and this Pinchfork comes with Postgres 16. Use the Pinchfork version you had before, or ask for help on GitHub."
+  [ -s "$PG_PASSWORD_FILE" ] ||
+    stop "The file database_password is missing from your config folder. It holds the password of the database in the postgres folder next to it. Put it back from a backup of the config folder."
+  # Postgres won't start when others can read its folder, and tools that "fix" permissions on a
+  # whole share (Unraid has two) open it up.
+  chmod 700 "$PG_DATA" 2>/dev/null
+
+  run_database &
+
+  PGPASSWORD="$(cat "$PG_PASSWORD_FILE")"
+  export PGPASSWORD
+  ready=false
+  # After a power cut Postgres first replays what it was doing, which can take a while
+  for _ in $(seq 1 600); do
+    if "$PG_BIN/pg_isready" -q -h "$PG_SOCKET" -p "$DB_PORT" -U pinchflat -d postgres; then
+      ready=true
+      break
+    fi
+    sleep 0.5
+  done
+  if ! $ready; then
+    stop_all_in_one
+    stop "The database inside this container didn't start. The lines above, from Postgres, say why."
+  fi
+
+  sql() { "$PG_BIN/psql" -h "$PG_SOCKET" -p "$DB_PORT" -U pinchflat -d postgres -v ON_ERROR_STOP=1 -Atqc "$1"; }
+  if [ "$(sql "SELECT 1 FROM pg_database WHERE datname = 'pinchflat'")" != "1" ]; then
+    sql "CREATE DATABASE pinchflat" || {
+      stop_all_in_one
+      stop "The database inside this container started, but Pinchfork couldn't set it up. The lines above say why."
+    }
+  fi
+
+  DB_HOST=127.0.0.1
+  DB_USER=pinchflat
+  DB_NAME=pinchflat
+  DB_PASSWORD="$PGPASSWORD"
+  export DB_HOST DB_PORT DB_USER DB_NAME DB_PASSWORD
+  unset DATABASE_URL PGPASSWORD
+
+  # Backups made in the app would otherwise land inside the container and be gone with the next
+  # update
+  if blank "$BACKUP_PATH" && ! mountpoint -q /backups; then
+    BACKUP_PATH=/config/backups
+    export BACKUP_PATH
+    mkdir -p "$BACKUP_PATH"
+  fi
+
+  # With a token server of your own in POT_PROVIDER_URL, the one in here stays off
+  if blank "$POT_PROVIDER_URL"; then
+    token_port=4416
+    blank "$POT_PROVIDER_PORT" || token_port="$POT_PROVIDER_PORT"
+    POT_PROVIDER_URL="http://127.0.0.1:$token_port"
+    export POT_PROVIDER_URL
+    # Each token server has a yt-dlp plugin of its own, and yt-dlp loads everything in this
+    # folder, so only one of the two may be in it. The image comes with the one for the
+    # bgutil-provider container.
+    if blank "$YT_DLP_PLUGIN_PATH" && [ -d "$TOKEN_PLUGIN" ]; then
+      rm -f /etc/yt-dlp/plugins/bgutil-ytdlp-pot-provider.zip
+      [ -e "/etc/yt-dlp/plugins/${TOKEN_PLUGIN##*/}" ] || cp -r "$TOKEN_PLUGIN" /etc/yt-dlp/plugins/
+    fi
+    run_token_server &
+  fi
+}
+
+# Docker allows 10 seconds between asking a container to stop and cutting it off, and Unraid
+# keeps to that when the server shuts down, whatever its setting says. The app gets the first 5.
+stop_all_in_one() {
+  touch "$STOPPING"
+
+  if [ -n "$app" ] && kill -0 "$app" 2>/dev/null; then
+    kill -TERM "$app" 2>/dev/null
+    for _ in $(seq 1 25); do
+      kill -0 "$app" 2>/dev/null || break
+      sleep 0.2
+    done
+    kill -KILL "$app" 2>/dev/null
+  fi
+
+  pkill -TERM -x bgutil-pot 2>/dev/null
+
+  # "fast" ends the connections and writes everything out: a clean stop, in well under a second.
+  # Should Postgres be cut off anyway, it repairs itself from its log at the next start.
+  if [ -s "$PG_DATA/postmaster.pid" ]; then
+    "$PG_BIN/pg_ctl" stop -D "$PG_DATA" -m fast -w -t 4 >/dev/null 2>&1 ||
+      "$PG_BIN/pg_ctl" stop -D "$PG_DATA" -m immediate -w -t 2 >/dev/null 2>&1
+  fi
+}
+
+if $all_in_one; then
+  trap 'stop_all_in_one; exit 0' TERM INT
+  start_all_in_one
+elif [ -s "$PG_DATA/PG_VERSION" ] && blank "$DATABASE_URL" && blank "$DB_PASSWORD"; then
+  stop "This Pinchfork keeps its database inside the container (the postgres folder in your config folder), and that only works with ALL_IN_ONE=true. Add ALL_IN_ONE=true to the container's settings and start it again."
+fi
+
+# With ALL_IN_ONE this script stays in charge, so that it can stop the database properly after
+# the app. Each step runs beside it, because the shell only answers a request to stop between
+# commands, and a long migration would otherwise use up the time there is for stopping.
+step() {
+  if ! $all_in_one; then
+    "$@"
+    return
+  fi
+
+  "$@" &
+  app=$!
+  wait "$app"
+  status=$?
+  app=
+  return $status
+}
+
+give_up() {
+  $all_in_one && stop_all_in_one
+  exit 1
+}
+
 # These explain what's wrong themselves
-/app/bin/check_file_permissions || exit 1
+step /app/bin/check_file_permissions || give_up
 
 case "${UMASK:=022}" in
-  *[!0-7]*) stop "UMASK is set to \"${UMASK}\", but it has to be a number like 022 or 000." ;;
+  *[!0-7]*)
+    $all_in_one && stop_all_in_one
+    stop "UMASK is set to \"${UMASK}\", but it has to be a number like 022 or 000."
+    ;;
 esac
 umask "$UMASK"
 
-/app/bin/migrate || exit 1
+step /app/bin/migrate || give_up
 
 cd -P -- "$(dirname -- "$0")"
-PHX_SERVER=true exec ./pinchflat start
+
+if ! $all_in_one; then
+  PHX_SERVER=true exec ./pinchflat start
+fi
+
+PHX_SERVER=true ./pinchflat start &
+app=$!
+wait "$app"
+status=$?
+stop_all_in_one
+exit "$status"

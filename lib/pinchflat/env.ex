@@ -53,6 +53,15 @@ defmodule Pinchflat.Env do
   def on?(name), do: String.downcase(get(name, "false")) not in @off
 
   @doc """
+  Whether this container also runs the database and the PO token server (ALL_IN_ONE), the way
+  Unraid's app store installs it. rel/overlays/bin/docker_start does the work: it starts both and
+  points DB_HOST, DB_PASSWORD and POT_PROVIDER_URL at them before the app starts.
+
+  Returns boolean()
+  """
+  def all_in_one?, do: on?("ALL_IN_ONE")
+
+  @doc """
   A whole number of at least 1.
 
   Returns integer(). Raises `Pinchflat.Env.Error`.

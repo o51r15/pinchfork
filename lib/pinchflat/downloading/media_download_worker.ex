@@ -208,8 +208,8 @@ defmodule Pinchflat.Downloading.MediaDownloadWorker do
       # Distinct log line so logs point at the real cause (sidecar) rather than a generic retry.
       String.contains?(message_str, po_token_error_strings()) ->
         Logger.error(
-          "yt-dlp download failed: PO Token unavailable (check the bgutil-provider sidecar is " <>
-            "running and the plugin loaded). Will retry — item self-heals once tokens are available. " <>
+          "yt-dlp download failed: PO Token unavailable (check the PO token server on System > Status: " <>
+            "is it running, and did the plugin load?). Will retry — item self-heals once tokens are available. " <>
             "#{inspect(message)}"
         )
 

@@ -77,6 +77,12 @@ COPY config/runtime.exs config/
 COPY rel rel
 RUN mix release
 
+## -- Token server, for ALL_IN_ONE --
+
+# The Rust PO token server, the one the Windows edition uses too: one file that needs nothing
+# else. Its image holds the program and the yt-dlp plugin that belongs to it, for amd64 and arm64.
+FROM jim60105/bgutil-pot:v0.8.1@sha256:289d82576a24bb68bac6f19f499facc74b494f04eb499ae6fa51b27c77c64d31 AS token-server
+
 ## -- Release Stage --
 
 FROM ${RUNNER_IMAGE}
@@ -141,6 +147,16 @@ RUN apt-get update -y && \
     apt-get clean && \
     rm -rf /var/lib/apt/lists/*
 
+# For ALL_IN_ONE (see rel/overlays/bin/docker_start): the Postgres server itself, which is only
+# started then, and libnss-wrapper to make a database as a user this image has no name for.
+# Debian would otherwise make and start a database of its own in /var/lib/postgresql.
+RUN mkdir -p /etc/postgresql-common && \
+    echo "create_main_cluster = false" > /etc/postgresql-common/createcluster.conf && \
+    apt-get update -y && \
+    apt-get install -y --no-install-recommends postgresql-16 libnss-wrapper && \
+    apt-get clean && \
+    rm -rf /var/lib/apt/lists/*
+
 # More locale setup
 ENV LANG=en_US.UTF-8
 ENV LANGUAGE=en_US:en
@@ -167,6 +183,15 @@ RUN curl -fL "https://github.com/Brainicism/bgutil-ytdlp-pot-provider/releases/d
     chmod ugo+r /etc/yt-dlp/plugins/bgutil-ytdlp-pot-provider.zip && \
     yt-dlp -v --plugin-dirs /etc/yt-dlp/plugins 2>&1 | grep "Plugin directories: .*bgutil-ytdlp-pot-provider.zip"
 
+# For ALL_IN_ONE: the token server and the plugin that belongs to it. yt-dlp always loads what's
+# in /etc/yt-dlp/plugins, and two bgutil plugins there would get in each other's way, so this one
+# waits outside and docker_start swaps it in. A plugin that isn't zipped has to sit one folder down.
+COPY --from=token-server /bgutil-pot /usr/local/bin/bgutil-pot
+COPY --from=token-server /client /usr/local/share/pinchfork/yt-dlp-plugins/bgutil-ytdlp-pot-provider-rs
+RUN chmod -R ugo+rX /usr/local/share/pinchfork && \
+    bgutil-pot --version && \
+    yt-dlp -v --plugin-dirs /usr/local/share/pinchfork/yt-dlp-plugins 2>&1 | grep "Plugin directories: .*bgutil-ytdlp-pot-provider-rs"
+
 # set runner ENV
 ENV MIX_ENV="prod"
 ENV PORT=${PORT}
@@ -177,7 +202,8 @@ EXPOSE ${PORT}
 # Only copy the final release from the build stage
 COPY --from=builder /app/_build/${MIX_ENV}/rel/pinchflat ./
 
-HEALTHCHECK --interval=30s --start-period=15s \
+# The first start with ALL_IN_ONE also makes the database, which takes longer than 15 seconds
+HEALTHCHECK --interval=30s --start-period=60s \
   CMD curl --fail http://localhost:${PORT}/healthcheck || exit 1
 
 # Start the app

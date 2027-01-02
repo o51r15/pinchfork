@@ -105,6 +105,10 @@ jobs:
       - name: The sample compose file works unedited
         run: tooling/compose_test.sh pinchfork:smoke
 
+      # No Unraid server to try it on, so this does what Unraid does to a container
+      - name: One container by itself, the way Unraid installs it
+        run: tooling/all_in_one_test.sh pinchfork:smoke
+
       - name: Mistakes are explained
         run: |
           EXPECT_STOP="has to be a whole number" tooling/smoke_test.sh pinchfork:smoke -e POOL_SIZE=ten

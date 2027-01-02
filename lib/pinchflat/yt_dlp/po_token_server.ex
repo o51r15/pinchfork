@@ -2,6 +2,7 @@ defmodule Pinchflat.YtDlp.PoTokenServer do
   @moduledoc """
   Talks to the bgutil PO token provider, which is optional. It's looked for at POT_PROVIDER_URL,
   or as the container `bgutil-provider` from the example compose file.
+  With ALL_IN_ONE it runs inside this container, and docker_start sets POT_PROVIDER_URL to it.
 
   Uses curl rather than :httpc because Erlang's DNS resolver doesn't pick up Docker's embedded
   DNS, while system processes (including curl) do.

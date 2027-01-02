@@ -817,7 +817,7 @@ defmodule PinchflatWeb.Settings.SettingsLive do
       <.settings_row
         label="Connection"
         help={
-          if Platform.windows?(),
+          if Platform.windows?() or Env.all_in_one?(),
             do: "It comes with Pinchfork and starts by itself.",
             else:
               "The bgutil-provider container in the example compose file. If yours runs somewhere else, set POT_PROVIDER_URL."

@@ -3,7 +3,7 @@ defmodule Pinchflat.EnvTest do
 
   alias Pinchflat.Env
 
-  @names ~w(PF_TEST LOG_LEVEL DATABASE_URL DB_PASSWORD DB_HOST DB_PORT DB_USER DB_NAME SECRET_KEY_BASE)
+  @names ~w(PF_TEST LOG_LEVEL DATABASE_URL DB_PASSWORD DB_HOST DB_PORT DB_USER DB_NAME SECRET_KEY_BASE ALL_IN_ONE)
 
   setup do
     before = Map.new(@names, &{&1, System.get_env(&1)})
@@ -18,6 +18,18 @@ defmodule Pinchflat.EnvTest do
   end
 
   defp set(name, value), do: System.put_env(name, value)
+
+  test "ALL_IN_ONE is off unless it's turned on" do
+    refute Env.all_in_one?()
+
+    for value <- ["", " ", "false", "0"] do
+      set("ALL_IN_ONE", value)
+      refute Env.all_in_one?()
+    end
+
+    set("ALL_IN_ONE", "true")
+    assert Env.all_in_one?()
+  end
 
   test "a blank variable is the same as none" do
     for value <- ["", "  "] do

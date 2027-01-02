@@ -208,6 +208,22 @@ defmodule PinchflatWeb.Settings.SettingsLiveTest do
       # There is no bgutil-provider in the test environment
       assert render_async(view, 10_000) =~ "Not set up"
     end
+
+    test "points at the container from the compose file", %{conn: conn} do
+      {:ok, _view, html} = live(conn, ~p"/settings/youtube")
+
+      assert html =~ "The bgutil-provider container in the example compose file"
+    end
+
+    test "with ALL_IN_ONE it says the server comes with Pinchfork", %{conn: conn} do
+      System.put_env("ALL_IN_ONE", "true")
+      on_exit(fn -> System.delete_env("ALL_IN_ONE") end)
+
+      {:ok, _view, html} = live(conn, ~p"/settings/youtube")
+
+      assert html =~ "It comes with Pinchfork and starts by itself."
+      refute html =~ "example compose file"
+    end
   end
 
   describe "Downloads" do
